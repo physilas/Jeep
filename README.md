@@ -1,0 +1,17 @@
+# RUBICON – Beyond Limits
+
+Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vier-Rad-Kontaktmodell, Geländeuntersetzung, Achssperren, Stabilisator, Testparcours und Offroad-Monitor.
+
+**Spielen:** https://physilas.github.io/Jeep/
+
+## Lokal entwickeln
+
+`python3 -m http.server 8000` im Repository-Ordner starten und http://localhost:8000 öffnen. Die PWA funktioniert ohne externe Laufzeit-Abhängigkeiten.
+
+## Versionsupdates
+
+Bei einer neuen Version die Versionsnummer in `version.json` und `game.js` sowie den Cache-Namen in `sw.js` aktualisieren. GitHub Pages veröffentlicht den Stand auf `main` automatisch. Die App prüft beim Öffnen, bei Rückkehr in die App und jede Minute die Version. Sobald eine neue Version verfügbar ist, erscheint der Update-Button.
+
+Auf dem iPhone: In Safari öffnen, Teilen → Zum Home-Bildschirm.
+
+Version 0.1.0: prozedurales 3D-Modell und vereinfachte Fahrzeugphysik; kein validiertes Fahrzeugmodell.
