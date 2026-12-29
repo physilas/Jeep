@@ -14,4 +14,8 @@ Bei einer neuen Version die Versionsnummer in `version.json` und `game.js` sowie
 
 Auf dem iPhone: In Safari öffnen, Teilen → Zum Home-Bildschirm.
 
-Version 0.1.0: prozedurales 3D-Modell und vereinfachte Fahrzeugphysik; kein validiertes Fahrzeugmodell.
+Version 0.1.1: federnder Gas-Slider, Lenkrad oder Pfeile, Antriebsverspannung und Hartboden-Slalom.  prozedurales 3D-Modell und vereinfachte Fahrzeugphysik; kein validiertes Fahrzeugmodell.
+
+## Physiktest
+
+Mit `node tests/physics.cjs` werden Anfahrhindernis, Lenkungsrichtung, Ausrollen, aktive Bremse, Verspannung und Slalom-Schwierigkeit geprüft. Verschleiß und die Antriebsverspannung sind spielerisch skalierte Näherungswerte, keine Jeep-Herstellerdaten. Der Zustand wird nach jedem Parcours zurückgesetzt; eine persistente Garage ist noch nicht enthalten.
