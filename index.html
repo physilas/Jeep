@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#11181a"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="description" content="Offroad-Fahrtest mit einem weißen 4x4.">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png">
+<title>RUBICON – Beyond Limits</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="game">
+  <header class="top">
+    <div class="brand"><div class="wordmark">RUBICON<span> / BEYOND LIMITS</span></div><div class="sub">TESTGELÄNDE <span id="version">0.1.0</span></div></div>
+    <div class="mission"><div class="mission-line"><span id="stage">Anfahrt</span><strong id="distance">0 / 48 m</strong></div><div class="track"><div id="progress"></div></div></div>
+    <div class="header-actions"><button class="small" id="update" aria-label="Nach Updates suchen">↻<span> Update</span></button><button class="small" id="help" aria-label="Hilfe">?</button><button class="small" id="reset" aria-label="Parcours neu starten">⟲</button></div>
+  </header>
+  <section class="view">
+    <canvas id="scene" aria-label="Dreidimensionale Ansicht des Geländes und des Fahrzeugs"></canvas>
+    <div class="telemetry"><div class="speed"><span id="speed">0</span><small>km/h</small></div><div class="mode"><span id="gear">D</span><span id="hud-drive">2H</span><span id="pitch">0°</span></div><div class="meter"><div id="throttle-fill"></div></div></div>
+    <aside class="monitor" aria-label="Offroad-Monitor">
+      <div class="monitor-head"><span>OFFROAD</span><button id="monitor-toggle" aria-label="Monitoransicht wechseln">Route</button></div>
+      <canvas id="monitor" width="250" height="164"></canvas>
+      <div class="traction-key"><span><i class="grip"></i>Grip</span><span><i class="slip"></i>Schlupf</span><span><i class="air"></i>Frei</span></div>
+    </aside>
+    <button id="camera" class="view-button" aria-label="Kamera wechseln"><svg width="20" height="16" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="13" rx="3"/><path d="M7 5l2-3h6l2 3"/><circle cx="12" cy="11.5" r="3.3"/></svg><span>Schräg</span></button>
+    <div class="hint" id="hint">Halte Gas gedrückt. Lenke mit den Pfeiltasten.</div>
+    <div class="notice" id="notice" hidden></div>
+  </section>
+  <section class="controls">
+    <div class="steering"><div class="group-label">LENKEN</div><div class="steer-row"><button data-hold="left" class="pedal steer" aria-label="Links lenken">◀</button><button data-hold="right" class="pedal steer" aria-label="Rechts lenken">▶</button></div></div>
+    <div class="off-controls">
+      <div class="group-label">ANTRIEB <span id="drive-info">Hinterrad</span></div>
+      <div class="drive-row"><button data-drive="2H" class="selected">2H</button><button data-drive="4H">4H</button><button data-drive="4L">4L</button><button id="reverse" aria-label="Fahrtrichtung wechseln">D</button></div>
+      <div class="lock-row"><button id="rear" aria-label="Hinterachssperre">HA <span>○</span></button><button id="front" aria-label="Vorderachssperre">VA <span>○</span></button><button id="sway" aria-label="Stabilisator trennen">STABI <span>○</span></button></div>
+    </div>
+    <div class="pedals"><div class="group-label">PEDALE</div><div class="pedal-row"><button data-hold="brake" class="pedal brake" aria-label="Bremsen">BREMSE</button><button data-hold="gas" class="pedal gas" aria-label="Gas geben">GAS<span id="gas-percent">0%</span></button></div></div>
+  </section>
+  <section id="dialog" class="overlay" hidden><div class="panel"><div class="panel-title"><span>RUBICON / TESTGELÄNDE</span><button id="close" class="small">✕</button></div><h1>Dein erster Fahrtest.</h1><p>Bewältige den kurzen Parcours. Wähle eine Fahrlinie und beobachte den Radkontakt, statt Hindernisse mit Schwung zu erzwingen.</p><div class="help-list"><div><b>Gas & Bremse</b><span>Gedrückt halten; Gas steigt stufenweise an. Auf dem Computer: W/S.</span></div><div><b>Lenken</b><span>Mit beiden Pfeilen oder A/D. Im Stillstand ist die Lenkung wirkungslos.</span></div><div><b>4L & Sperren</b><span>In 4L langsam fahren; bei fehlender Traktion zuerst HA, dann VA sperren. Stabi erhöht den Federweg. </span></div><div><b>Monitor</b><span>Zeigt die Radlasten und den Schlupf. Route wechselt zur Draufsicht.</span></div></div><button id="start" class="start">Fahren</button><p class="fine">V0.1 · Näherungsmodell. Auf dem iPhone in Safari: Teilen → Zum Home-Bildschirm.</p></div></section>
+  <section id="finish" class="overlay" hidden><div class="panel"><div class="panel-title">TESTGELÄNDE · ZIEL</div><h1>Parcours geschafft.</h1><p id="result">Du hast deinen ersten Fahrtest absolviert.</p><button id="again" class="start">Noch einmal fahren</button></div></section>
+</main>
+<script src="./game.js" defer></script>
+</body></html>
