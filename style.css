@@ -123,3 +123,9 @@
 .equipment-option{display:grid;gap:3px;text-align:left;background:#293b32;border-color:#53685b;border-radius:8px;padding:8px 10px}.equipment-option strong{font-size:12px}.equipment-option small{font-size:10px;line-height:1.35;color:#becbbd}.equipment-option.selected{border-color:#b4c89d;background:#405345}
 #planning-map{width:min(100%,65vh,460px);max-height:unset;margin:0 auto}
 @media(max-width:600px) and (orientation:portrait){#planning-map{width:100%}}
+
+/* Topographic navigator */
+#nav-arrow{flex:none;padding:0;width:22px;height:22px;display:grid;place-items:center;line-height:1;font-size:17px;font-weight:800;color:#ffdfa0;border:1px solid #53675b;border-radius:50%;background:#293a32;transform-origin:center}
+#nav-arrow[hidden]{display:none}
+.map-tools{display:grid;grid-template-columns:42px 42px 1fr 1fr;gap:6px;margin-top:8px}.map-tools button{min-height:38px;padding:4px 7px;font-size:12px;font-weight:700}.map-tools button:nth-child(-n+2){font-size:21px}
+.map-legend{gap:7px 10px}.map-panel #map-info{font-size:12px;line-height:1.4}.map-panel #planning-map{border-color:#9caa85;border-radius:6px}

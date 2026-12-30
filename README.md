@@ -4,6 +4,14 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.3.1 – Wildnis ohne Straßen
+
+- Falkental und Steinpass sind vollständig straßenlose Regionen. Nur kleine natürliche Übergabe-/Startflächen bleiben; die sechs bisherigen Aufträge, ihre Koordinaten, Ausrüstung, Guthaben und der Spielstand bleiben erhalten. Training weiterhin separat.
+- Natürliche Hangwellen, Feuchtmulden, offene Geröllflächen und feste Erde ersetzen die früheren Korridore. Deterministische Waldinseln haben echte Stammkollisionen und sichtbare Baumstandorte; eine alte Speicherposition innerhalb eines neu hinzugekommenen Stamms bleibt verlassbar.
+- Originale fotografische Materialtexturen (Gras, Erde, Schlamm, Geröll), nahtarme Kanten, Mipmaps, anisotrope Filterung, Material- und Oberflächenbeleuchtung, verfeinertes Terrainraster, verzweigte Nadelbäume, Gras und verbesserte Schatten. Prozedurale Texturen und Standardgrafik bleiben als Fallback erhalten. Alle Assets werden offline gecacht.
+- Hochauflösende Reliefkarte mit Höhenlinien (3 m), Nordpfeil, Maßstab, farbigen Oberflächen, tatsächlichen Baumpositionen sowie klaren Jeep-, Ziel- und Wegpunktsymbolen. Tippen plant, Ziehen verschiebt, Pinch oder +/− zoomt. „Jeep finden“ zentriert die eigene Position; „Gesamt“ zeigt die Region. Der kleine Pfeil im Kopf zeigt die direkte Zielrichtung relativ zur Fahrzeugfront.
+- Routenlänge, Schlamm, Fels, Wald und maximale geschätzte Hangneigung helfen beim Abwägen der eigenen Fahrlinie. Keine vorgegebenen Straßen mehr.
+
 ## Version 0.3.0 – Expeditionen
 
 - Zwei fest definierte, deterministische Regionen von je 500 × 500 m: **Falkental** und **Steinpass**. Der Steinpass wird nach zwei unterschiedlichen erfolgreich erledigten Aufträgen freigeschaltet. Die seitlichen Parcoursgrenzen gelten ausschließlich im weiterhin verfügbaren Training.

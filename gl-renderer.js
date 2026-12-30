@@ -423,22 +423,77 @@ const RubiconGL=(()=>{
  }
  // Free-roaming terrain uses square chunks in both x and y, not a strip.
  function expeditionChunk(world,ix,iy){
-  const m=new Mesh(),size=16,N=32,d=size/N,n=N+1,x0=ix*size,y0=iy*size,h=[];
+  const m=new Mesh(),size=16,N=40,d=size/N,n=N+1,x0=ix*size,y0=iy*size,h=[];
   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)h.push(world.terrain(x0+i*d,y0+j*d));
   const H=(i,j)=>h[clamp(j,0,N)*n+clamp(i,0,N)];
   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){
-   const x=x0+i*d,y=y0+j*d,z=H(i,j),gx=(H(i+1,j)-H(i-1,j))/((i===0||i===N)?d:2*d),gy=(H(i,j+1)-H(i,j-1))/((j===0||j===N)?d:2*d),normal=unit([-gx,-gy,1]);
-   const {c,mat}=groundColor(world,x,y,z,normal);m.v([x,y,z],normal,c,mat)
+   const x=x0+i*d,y=y0+j*d,z=H(i,j),gx=((i===N?world.terrain(x+d,y):H(i+1,j))-(i===0?world.terrain(x-d,y):H(i-1,j)))/(2*d),gy=((j===N?world.terrain(x,y+d):H(i,j+1))-(j===0?world.terrain(x,y-d):H(i,j-1)))/(2*d),normal=unit([-gx,-gy,1]);
+   if(world.region){
+    const type=world.surface(x,y),wet=world.mudness(x,y),stone=world.region.rocky(x,y),pad=world.region.roadAt(x,y).d;
+    // Material weights interpolate continuously instead of interpolating
+    // integer material IDs (which used to create spurious colored bands).
+    const mud=sm(.18,.48,wet),rock=sm(.22,.58,stone)*(1-mud),bare=type==='dirt'?(pad<=0?1:.75):.10+.20*sm(.2,.48,1-normal[2]);
+    m.v([x,y,z],normal,[mud,rock,bare*(1-mud-rock)],-1);
+   }else{const {c,mat}=groundColor(world,x,y,z,normal);m.v([x,y,z],normal,c,mat)}
+
   }
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*n+i;m.quad(k,k+1,k+n+1,k+n)}
   return m
  }
+ // Layered irregular branches instead of the former simple green triangles.
+ function pine(m,t,world){
+  const rnd=random(t.seed),z=world.terrain(t.x,t.y),h=t.h,center=[t.x,t.y,z],r=t.spread;
+  m.revolve([[0,t.radius*1.35],[h*.25,t.radius*.82],[h*.62,t.radius*.47],[h*.98,.025]],'#665346',M.wood,9,center,'z');
+  // Natural layered limbs carry small, overlapping, cutout needle sprays.
+  // Ragged branching avoids the geometric "stacked cone" silhouette.
+  const tiers=9;
+  for(let k=0;k<tiers;k++){
+   const height=h*(.18+k*.085),rr=r*(1-k*.092),branches=8+(k%2),phase=rnd()*TAU;
+   for(let b=0;b<branches;b++){
+    const a=phase+b*TAU/branches+(rnd()-.5)*.24,dx=Math.cos(a),dy=Math.sin(a),s=rr*(.75+.40*rnd()),base=z+height,tip=base-.12+.27*rnd();
+    // Main radial woody limb, scaled to the physical trunk.
+    const tipPoint=[t.x+dx*s*.86,t.y+dy*s*.86,tip];
+    const start=[t.x,t.y,base+.10],br=.026*(1-k*.055);
+    m.face([[start[0]-dy*br,start[1]+dx*br,start[2]],[start[0]+dy*br,start[1]-dx*br,start[2]],[tipPoint[0],tipPoint[1],tipPoint[2]]],'#6b5947',M.wood);
+    for(let j=0;j<6;j++){
+     const progress=.19+j*.135,sgn=j%2?1:-1,ang=a+sgn*(.42+.36*rnd()),ux=Math.cos(ang),uy=Math.sin(ang),length=s*(.54-.21*progress)*(.79+.36*rnd()),width=length*(.30+.17*rnd());
+     const cx=t.x+dx*s*progress,cy=t.y+dy*s*progress,cz=mix(base+.14,tip,progress)+(.04+rnd()*.09),ex=cx+ux*length,ey=cy+uy*length,ez=cz+.06+rnd()*.12;
+     const c=['#40563a','#566e43','#677b4c','#748459'][Math.floor(rnd()*4)];
+     // Thin crossed sprays with serrated edges and textured gaps.
+     m.face([[cx,cy,cz],[cx+ux*length*.30-uy*width,cy+uy*length*.30+ux*width,cz+.045],[cx+ux*length*.68-uy*width*.63,cy+uy*length*.68+ux*width*.63,ez],[ex,ey,ez],
+      [cx+ux*length*.76+uy*width*.55,cy+uy*length*.76-ux*width*.55,ez-.025],[cx+ux*length*.30+uy*width,cy+uy*length*.30-ux*width,cz-.045]],c,8);
+     m.face([[cx,cy,cz],[cx+ux*length*.36,cy+uy*length*.36,cz+width*.73],[ex,ey,ez],[cx+ux*length*.42,cy+uy*length*.42,cz-width*.46]],c,8);
+    }
+   }
+  }
+  for(let j=0;j<5;j++){const a=j*TAU/5,p=r*.19;const x=t.x+Math.cos(a)*p,y=t.y+Math.sin(a)*p;m.face([[t.x,t.y,z+h*.88],[x,y,z+h*.91],[t.x,t.y,z+h*1.04]],'#677b4c',8)}
+
+ }
  function expeditionScenery(world,ix,iy){
   const m=new Mesh(),rnd=random((world.seed*928371+ix*71237+iy*43121)>>>0),x0=ix*16,y0=iy*16;
-  // Only short decorative vegetation; terrain bumps are the true colliders.
-  for(let i=0;i<80;i++){const x=x0+rnd()*16,y=y0+rnd()*16;if(world.surface(x,y)!=='grass')continue;
-   const z=world.terrain(x,y),height=.10+rnd()*.30,col=rnd()<.48?'#61784b':'#869758';
-   for(let j=0;j<3;j++){const a=rnd()*TAU,r=.07,px=Math.cos(a)*r,py=Math.sin(a)*r;m.face([[x-px,y-py,z],[x+px,y+py,z],[x+px*.8,y+py*.8,z+height]],col,M.leaf,[0,0,1])}
+  // Meadow clumps with curved tapered blades, reed clusters and seed heads.
+  for(let i=0;i<240;i++){
+   const x=x0+rnd()*16,y=y0+rnd()*16,typ=world.surface(x,y),wet=world.mudness(x,y);
+   if(typ!=='grass'&&(typ!=='mud'||wet>.68)&&!(typ==='dirt'&&rnd()<.055))continue;
+   const density=.57+.28*Math.sin(x*.65+y*.35)*Math.sin(y*.57-x*.28);if(rnd()>density)continue;
+   const z=world.terrain(x,y),h=(typ==='mud'?.27:.115)+rnd()*(typ==='mud'?.40:.22),base=rnd()<.22?'#a4a173':rnd()<.52?'#69794b':'#536b40';
+   const amount=5+Math.floor(rnd()*3);
+   for(let k=0;k<amount;k++){
+    const a=rnd()*TAU,dx=Math.cos(a),dy=Math.sin(a),spread=.09+rnd()*.14,px=x+dx*spread*.45,py=y+dy*spread*.45,sz=h*(.55+.65*rnd()),w=(.016+rnd()*.023);
+    const p0=[px-dy*w,py+dx*w,z-.018],p1=[px+dy*w,py-dx*w,z-.018],p2=[px+dx*spread*.44+dy*w*.55,py+dy*spread*.44-dx*w*.55,z+sz*.62],p3=[px+dx*spread*.44-dy*w*.55,py+dy*spread*.44+dx*w*.55,z+sz*.62],tip=[px+dx*spread,py+dy*spread,z+sz];
+    m.face([p0,p1,p2,p3],base,M.leaf);m.face([p3,p2,tip],rnd()<.36?'#97a36b':base,M.leaf);
+   }
+   if(typ==='mud'&&rnd()<.24){const r=.02; m.revolve([[h*.55,r*.7],[h*.7,r],[h*.92,r],[h*.98,0]],'#89704e',M.wood,6,[x,y,z],'z')}
+  }
+  if(world.region){
+   for(const t of world.region.treesNear(x0+8,y0+8,8.01))if(t.x>=x0&&t.x<x0+16&&t.y>=y0&&t.y<y0+16)pine(m,t,world);
+   // Destination signs sit beyond the usable delivery circle. Small, readable
+   // landmarks without fictitious buildings obstructing the player.
+   for(const site of world.region.sites){
+    const [x,y]=site.point;if(x<x0||x>=x0+16||y<y0||y>=y0+16)continue;
+    const z=world.terrain(x,y);const r=5.1;
+    for(const theta of [0,Math.PI*.5,Math.PI,Math.PI*1.5]){const xx=x+Math.cos(theta)*r,yy=y+Math.sin(theta)*r,zz=world.terrain(xx,yy);m.revolve([[0,.035],[.45,.035],[.48,.065],[.57,.065],[.60,0]],'#c5b778',M.wood,8,[xx,yy,zz],'z')}
+   }
   }
   return m
  }
@@ -491,6 +546,8 @@ const RubiconGL=(()=>{
  uniform sampler2D uShadow;
  uniform vec2 uShadowPixel;
  uniform float uShadows,uMud;
+ uniform vec3 uCar;
+ uniform highp sampler2DArray uLand;
  out vec4 outColor;
  float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -498,22 +555,49 @@ const RubiconGL=(()=>{
    if(uShadows<.5)return 1.;
    vec3 q=vShadow.xyz/vShadow.w*.5+.5;
    if(q.x<.006||q.x>.994||q.y<.006||q.y>.994||q.z<0.||q.z>1.)return 1.;
-   float bias=.00075+.00115*(1.-nl),z=q.z-bias;
+   float bias=.00055+.00095*(1.-nl),z=q.z-bias;
    float s=0.;
-   for(int i=0;i<2;i++)for(int j=0;j<2;j++){vec2 off=(vec2(float(i),float(j))-.5)*uShadowPixel*1.8;s+=step(z,texture(uShadow,q.xy+off).r);}
-   return .37+.63*s*.25;
+   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 off=vec2(float(i),float(j))*uShadowPixel*1.2;s+=step(z,texture(uShadow,q.xy+off).r);}
+   return .42+.58*s/9.;
  }
  void main(){
    vec3 n=normalize(vNormal);float k=vMat;vec3 c=vColor;
-   if(k>29.5){outColor=vec4(c,.48);return;}
+   if(k>29.5){outColor=vec4(c,.55);return;}
    float gran=noise(vWorld.xy*14.7),large=noise(vWorld.xy*1.6),mid=noise(vWorld.xy*5.3);
+   if((k>5.5&&k<6.5)||(k>7.5&&k<8.5)){
+    // Fade nearby branches out of the way of the car while leaving trunks.
+    float dist=length(vWorld.xy-uCar.xy);
+    if(vWorld.z>uCar.z+.65&&dist<4.2&&hash(floor(gl_FragCoord.xy))>smoothstep(1.7,4.2,dist))discard;
+   }
    float shin=0.04,ph=22.;
-   if(k<7.5){
+   if(k<-.5){
+     // Four original seamless high-resolution materials with mipmaps,
+     // world-space coordinates, larger color fields and wet highlights.
+     vec2 u=vWorld.xy*.80, b=vWorld.xy*.16;
+     float m=clamp(c.x,0.,1.),r=clamp(c.y,0.,1.-m),d=clamp(c.z,0.,1.-m-r),g=1.-m-r-d;
+     vec4 grass=texture(uLand,vec3(u,0.)),dirt=texture(uLand,vec3(u*.86,1.)),mud=texture(uLand,vec3(u*.77,2.)),rock=texture(uLand,vec3(u*1.17,3.));
+     float broad=noise(b*.75)*.6+noise(b*2.7)*.4,colorPatch=noise(vWorld.xy*.42);
+     c=(grass.rgb*g+dirt.rgb*d+mud.rgb*m+rock.rgb*r)*(.80+.34*broad);
+     c*=mix(vec3(.95,1.04,.96),vec3(1.10,1.01,.93),colorPatch*.78);
+     // Analytic bump lighting from the material height channel.
+     float hTex=grass.a*g+dirt.a*d+mud.a*m+rock.a*r;
+     vec3 dp1=dFdx(vWorld),dp2=dFdy(vWorld),v1=cross(dp2,n),v2=cross(n,dp1);
+     float det=dot(dp1,v1);
+     if(abs(det)>1.e-7){vec3 slope=(dFdx(hTex)*v1+dFdy(hTex)*v2)/det;n=normalize(n-slope*(.013+.038*r+.009*m));}
+     shin=.018+.27*m*pow(max(0.,n.z),4.)+.026*r;ph=m>.15?46.:21.;
+   }else if(k>7.5&&k<8.5){
+     float needles=noise(vWorld.xy*22.+vWorld.z*vec2(6.7,7.3));
+     if(needles<.19)discard;
+     c*=.77+.32*needles+.16*mid;shin=.012;ph=12.;
+     n=normalize(n+vec3((gran-.5)*.32,(mid-.5)*.32,.30));
+   }else if(k<7.5){
      // Terrain detail is world-anchored and not extra collision geometry.
      float textureValue=.90+.15*large+.11*(mid-.5)+.10*(gran-.5);
      if(k>2.65&&k<3.60){float strata=.5+.5*sin(vWorld.z*18.+large*5.+vWorld.x*.75);textureValue*=.90+.14*strata+.08*gran;}
      if(k>1.45&&k<2.55){textureValue*=.80+.19*mid+.19*large;shin=.24;ph=34.;}
      if(k>3.60&&k<4.55)textureValue*=.88+.20*large+.12*gran;
+     if(k>5.5&&k<6.5)textureValue*=.75+.35*large+.20*gran;
+     if(k>6.5&&k<7.5){float bark=noise(vec2(vWorld.x*18.+vWorld.y*11.,vWorld.z*1.9));textureValue*=.68+.54*bark;}
      if(k<.55){textureValue=.94+.09*gran+.07*mid;shin=.10;}
      if(k>4.55&&k<5.55){textureValue=.94+.13*mid+.06*gran;shin=.13;}
      c*=textureValue;
@@ -528,28 +612,101 @@ const RubiconGL=(()=>{
    float diffuse=max(0.,dot(n,uLight)),visibility=shadow(diffuse);
    vec3 h=normalize(uLight+uViewDir);
    float spec=pow(max(0.,dot(n,h)),ph)*shin*visibility;
-   float ambient=.50+.12*max(0.,n.z);
+   float ambient=.40+.23*max(0.,n.z);
    vec3 lin=pow(max(c,vec3(.003)),vec3(2.2));
-   vec3 light=vec3(.79,.88,1.)*ambient + vec3(1.,.945,.84)*diffuse*.73*visibility;
+   vec3 light=vec3(.76,.87,1.)*ambient + vec3(1.,.938,.81)*diffuse*.88*visibility;
    vec3 result=lin*light+vec3(1.,.95,.87)*spec;
    if(k>14.5&&k<15.5)result+=lin*.16;
-   outColor=vec4(pow(clamp(result,0.,1.),vec3(1./2.2)),1.);
+   vec3 finalColor=pow(clamp(result,0.,1.),vec3(1./2.2));
+   if(k<8.5){float fog=smoothstep(20.,88.,length(vWorld.xy-uCar.xy));finalColor=mix(finalColor,vec3(.69,.75,.73),fog*.58);}
+   outColor=vec4(finalColor,1.);
  }`;
  const DEPTH_VS=`#version 300 es
  precision highp float;
  layout(location=0) in vec3 aPos;
+ layout(location=3) in float aMat;
  uniform mat4 uModel,uLightProj;
- void main(){gl_Position=uLightProj*uModel*vec4(aPos,1.);}`;
+ out vec3 vWorld;out float vMat;
+ void main(){vec4 p=uModel*vec4(aPos,1.);vWorld=p.xyz;vMat=aMat;gl_Position=uLightProj*p;}`;
  const DEPTH_FS=`#version 300 es
- precision mediump float;
- void main(){}`;
+ precision highp float;
+ in vec3 vWorld;in float vMat;
+ float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+ void main(){if(vMat>7.5&&vMat<8.5&&noise(vWorld.xy*22.+vWorld.z*vec2(6.7,7.3))<.19)discard;}`;
  const SKY_VS=`#version 300 es
  out vec2 uv;
  void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
  const SKY_FS=`#version 300 es
  precision mediump float;
  in vec2 uv;out vec4 outColor;
- void main(){float y=clamp(uv.y,0.,1.);vec3 c=mix(vec3(.82,.85,.82),vec3(.49,.67,.77),pow(y,.65));outColor=vec4(c,1.);}`;
+ void main(){float y=clamp(uv.y,0.,1.);vec3 c=mix(vec3(.83,.85,.80),vec3(.47,.65,.78),pow(y,.65));outColor=vec4(c,1.);}`;
+ // Pure deterministic, tileable texture synthesis. No network assets; the
+ // texture array is built once on startup and retained with mipmaps.
+ function materialTextures(gl){
+  const N=512, layers=4, tex=gl.createTexture(),data=new Uint8Array(N*N*4*layers);
+  const fract=x=>x-Math.floor(x),hash=(x,y,s)=>{let n=Math.imul(x+Math.imul(y,1973)+s*9277,0x45d9f3b);n=Math.imul((n>>>16)^n,0x45d9f3b);return ((n>>>16)^n)>>>0};
+  const cellHash=(x,y,n,seed)=>hash((x%n+n)%n,(y%n+n)%n,seed)/4294967295;
+  function noise(x,y,n,s){const a=Math.floor(x*n),b=Math.floor(y*n),u=fract(x*n),v=fract(y*n),f=u*u*(3-2*u),g=v*v*(3-2*v);return mix(mix(cellHash(a,b,n,s),cellHash(a+1,b,n,s),f),mix(cellHash(a,b+1,n,s),cellHash(a+1,b+1,n,s),f),g)}
+  // Each layer has a coherent palette and different surface morphology.
+  // Random grain and subpixel highlights are deliberately mip-filtered.
+  for(let l=0;l<layers;l++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+   const u=x/N,v=y/N,s=l*19+3,a=noise(u,v,8,s),b=noise(u,v,32,s+1),c=noise(u,v,96,s+3),d=noise(u,v,256,s+7),gr=hash(x,y,s+11)/4294967295;
+   let rgb,height;
+   if(l===0){
+    const blades=noise(u,v,144,s+17),thatch=sm(.54,.84,noise(u,v,18,s+24)),moss=sm(.21,.76,a*.55+b*.45);
+    rgb=[mix(83,131,thatch),mix(97,130,moss*.65+thatch*.35),mix(56,85,thatch)];const light=.70+.30*b+.24*c+.22*d+.12*gr+.12*blades;rgb=rgb.map(q=>q*light);height=.29+.40*blades+.16*c+.12*b;
+   }else if(l===1){
+    const pebble=sm(.61,.86,c*.67+b*.33),grain=.72+.27*b+.16*d+.14*gr;
+    rgb=[mix(131,194,pebble),mix(111,179,pebble),mix(82,147,pebble)].map(q=>q*grain);height=.23+.47*pebble+.20*d+.10*b;
+   }else if(l===2){
+    const patch=sm(.36,.68,a*.66+b*.34),dark=sm(.55,.88,b*.54+c*.46),grain=.77+.24*c+.16*d+.12*gr;
+    rgb=[mix(76,132,patch),mix(54,99,patch),mix(39,70,patch)].map(q=>q*grain*(1-.18*dark));height=.34+.24*b+.16*c-.15*dark;
+   }else{
+    // Irregular fractured strata, small fissures and exposed lighter stone.
+    const warp=noise(u,v,12,s+25),vein=Math.abs(Math.sin(TAU*(u*11+v*7+.72*warp+.22*b))),crack=1-sm(.03,.16,vein),t=sm(.21,.80,a*.5+b*.32+c*.18);
+    rgb=[mix(104,190,t),mix(101,179,t),mix(93,157,t)].map(q=>q*(.91+.14*d+.09*gr-.24*crack));height=.36+.31*t+.16*c-.22*crack;
+   }
+   const i=((l*N+y)*N+x)*4;data[i]=clamp(rgb[0],0,255);data[i+1]=clamp(rgb[1],0,255);data[i+2]=clamp(rgb[2],0,255);data[i+3]=clamp(height*255,0,255);
+  }
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,N,N,layers,0,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
+  const ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  return tex
+ }
+ // The original, photographic game texture atlas is shipped with the PWA.
+ // Convert it into repeatable layers; only the edges are gently matched.
+ // Synthetic materials remain usable on low-memory devices or a failed load.
+ function loadPhotographicTerrain(gl,tex){
+  if(typeof Image==='undefined'||typeof document==='undefined')return;
+  const image=new Image();image.onload=()=>{
+   try{
+    if(gl.isContextLost()||!gl.isTexture(tex))return;
+    const N=512,canvas=document.createElement('canvas');canvas.width=canvas.height=N;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true}),data=new Uint8Array(N*N*4*4),edge=24,w=image.naturalWidth/2,h=image.naturalHeight/2;
+    for(let l=0;l<4;l++){
+     ctx.clearRect(0,0,N,N);ctx.drawImage(image,(l%2)*w+2,Math.floor(l/2)*h+2,w-4,h-4,0,0,N,N);
+     const d=ctx.getImageData(0,0,N,N).data;
+     // Corresponding edge pixels converge to identical colors.
+     for(let i=0;i<edge;i++){const f=(1-sm(0,edge,i))*.5;
+      for(let j=0;j<N;j++)for(let c=0;c<3;c++){
+       let a=(j*N+i)*4+c,b=(j*N+N-1-i)*4+c,v=d[a],q=d[b];d[a]=mix(v,q,f);d[b]=mix(q,v,f)
+      }
+     }
+     for(let i=0;i<edge;i++){const f=(1-sm(0,edge,i))*.5;
+      for(let j=0;j<N;j++)for(let c=0;c<3;c++){
+       let a=(i*N+j)*4+c,b=((N-1-i)*N+j)*4+c,v=d[a],q=d[b];d[a]=mix(v,q,f);d[b]=mix(q,v,f)
+      }
+     }
+     const boost=[1.15,1.05,1.22,1.02][l],offset=l*N*N*4;
+     for(let i=0;i<d.length;i+=4){data[offset+i]=Math.min(255,d[i]*boost);data[offset+i+1]=Math.min(255,d[i+1]*boost);data[offset+i+2]=Math.min(255,d[i+2]*boost);
+       const lum=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)/255;
+       data[offset+i+3]=255*clamp(.17+lum*1.12,0,1)}
+    }
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,N,N,4,gl.RGBA,gl.UNSIGNED_BYTE,data);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+   }catch(e){console.warn('Geländetextur: prozedurale Ersatzgrafik',e)}
+  };image.src='./terrain-materials.webp';
+ }
  function create(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,depth:true,stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
   if(!gl)throw Error('WebGL2 nicht verfügbar');
@@ -559,9 +716,10 @@ const RubiconGL=(()=>{
    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p)||'Shader-Link fehlgeschlagen');
    return p;
   };
-  const main=program(MAIN_VS,MAIN_FS),depth=program(DEPTH_VS,DEPTH_FS),sky=program(SKY_VS,SKY_FS);
+  const main=program(MAIN_VS,MAIN_FS),depth=program(DEPTH_VS,DEPTH_FS),sky=program(SKY_VS,SKY_FS),landTex=materialTextures(gl);
+  loadPhotographicTerrain(gl,landTex);
   const uniforms=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
-  const A=uniforms(main,['uModel','uViewProj','uLightProj','uLight','uViewDir','uShadow','uShadowPixel','uShadows','uMud']),D=uniforms(depth,['uModel','uLightProj']);
+  const A=uniforms(main,['uModel','uViewProj','uLightProj','uLight','uViewDir','uShadow','uShadowPixel','uShadows','uMud','uCar','uLand']),D=uniforms(depth,['uModel','uLightProj']);
   function upload(mesh){
    const vao=gl.createVertexArray(),vb=gl.createBuffer(),ib=gl.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh.vertices),gl.STATIC_DRAW);
    for(const [i,n,offset] of [[0,3,0],[1,3,12],[2,3,24],[3,1,36]]){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,40,offset)}
@@ -573,7 +731,7 @@ const RubiconGL=(()=>{
   const spareMount=product(translate([JL.spareX,0,JL.spareZ]),rz(PI/2));
   const chunks=new Map();let seed=null,rutMesh=null,rutSignature='',frameNo=0,guideMesh=null,guideRevision=-1;
   let ratio=1.65,mean=16.7,lastTime=0,lastResize=0,shadowEnabled=true;
-  const shadowSize=1024,shadowTex=gl.createTexture(),shadowFbo=gl.createFramebuffer();
+  const shadowSize=1536,shadowTex=gl.createTexture(),shadowFbo=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,shadowSize,shadowSize,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTex,0);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);shadowEnabled=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -610,7 +768,7 @@ const RubiconGL=(()=>{
    const visible=[],carModel=modelBody(s),meshes=[{mesh:body,model:carModel},{mesh:wheel,model:product(carModel,spareMount)}];
    const reach=Math.min(54,Math.max(28,range+hhWorld/Math.max(.26,cam.toward[2])+5));
    if(world.open){
-    const r=clamp(range+hhWorld/Math.max(.35,cam.toward[2])+3,17,36);
+    const r=clamp(range+hhWorld/Math.max(.35,cam.toward[2])+4,17,40);
     for(let i=Math.floor((cam.target[0]-r)/16);i<=Math.floor((cam.target[0]+r)/16);i++)for(let j=Math.floor((cam.target[1]-r)/16);j<=Math.floor((cam.target[1]+r)/16);j++){const q=openChunk(world,i,j);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
     while(chunks.size>58){const key=chunks.keys().next().value,q=chunks.get(key);free(q.ground);free(q.scenery);chunks.delete(key)}
     if(guideRevision!==world.guideRevision){free(guideMesh);const m=routeMesh(world);guideMesh=m.indices.length?upload(m):null;guideRevision=world.guideRevision}
@@ -629,7 +787,7 @@ const RubiconGL=(()=>{
    gl.viewport(0,0,ww,hh);gl.clearDepth(1);gl.clearColor(.67,.77,.81,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
    gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
    gl.useProgram(main);gl.uniformMatrix4fv(A.uViewProj,false,vp);gl.uniformMatrix4fv(A.uLightProj,false,lp);gl.uniform3fv(A.uLight,light);gl.uniform3fv(A.uViewDir,cam.toward);gl.uniform2f(A.uShadowPixel,1/shadowSize,1/shadowSize);gl.uniform1f(A.uShadows,shadowEnabled?1:0);gl.uniform1f(A.uMud,0);
-   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.uniform1i(A.uShadow,0);
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.uniform1i(A.uShadow,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D_ARRAY,landTex);gl.uniform1i(A.uLand,1);gl.uniform3f(A.uCar,s.x,s.y,s.z);
    for(const q of visible)drawMesh(q.mesh,q.model,A.uModel);
    drawMesh(rutMesh,identity,A.uModel);
    if(world.open&&guideMesh){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);drawMesh(guideMesh,identity,A.uModel);gl.depthMask(true);gl.disable(gl.BLEND)}
@@ -638,10 +796,10 @@ const RubiconGL=(()=>{
    if(frameNo===1&&gl.getError()!==gl.NO_ERROR)throw Error('WebGL-Zeichenfehler');
    return {ratio,shadow:shadowEnabled,fps:Math.round(1000/mean)}
   }
-  function dispose(){invalidate();for(const m of [body,wheel,axle,shock,spring,differential])free(m);gl.deleteFramebuffer(shadowFbo);gl.deleteTexture(shadowTex);gl.deleteProgram(main);gl.deleteProgram(depth);gl.deleteProgram(sky)}
+  function dispose(){invalidate();for(const m of [body,wheel,axle,shock,spring,differential])free(m);gl.deleteFramebuffer(shadowFbo);gl.deleteTexture(shadowTex);gl.deleteTexture(landTex);gl.deleteProgram(main);gl.deleteProgram(depth);gl.deleteProgram(sky)}
   return {render,dispose};
  }
  const mixVector=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
- return {create,geometry:{jlMesh,wheelMesh,differentialMesh,terrainChunk,expeditionChunk,routeMesh,sceneryChunk,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
+ return {create,geometry:{jlMesh,wheelMesh,differentialMesh,terrainChunk,expeditionChunk,expeditionScenery,routeMesh,sceneryChunk,materialTextures,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=RubiconGL;

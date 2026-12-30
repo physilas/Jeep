@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.3.0', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.3.1', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
@@ -277,9 +277,18 @@ function step(dt){
  const sideDemand=-G*Math.sin(wdata.roll)-S.lateral;
  const slideAccel=Math.sign(sideDemand)*Math.max(0,Math.abs(sideDemand)-lateralGrip);
  S.lateralV=clamp((S.lateralV+slideAccel*dt)*Math.exp(-dt*(braking?4:1.5)),-1.8,1.8);
+ const oldYaw=S.yaw;
  S.yaw+=S.velocity/WB*Math.tan(S.actualSteer)*dt;
  S.x+=(Math.cos(S.yaw)*S.velocity-Math.sin(S.yaw)*S.lateralV)*dt;S.y+=(Math.sin(S.yaw)*S.velocity+Math.cos(S.yaw)*S.lateralV)*dt;
  if(expeditionMode){
+  const hit=activeRegion.trunkContact(S.x,S.y,S.yaw),previous=activeRegion.trunkContact(oldX,oldY,oldYaw);
+  // On contact, stop the car at its previous valid pose. A restored car
+  // already overlapping a new tree may drive away (never gets save-trapped).
+  if(hit&&!previous){
+   const impact=Math.abs(S.velocity);S.x=oldX;S.y=oldY;S.yaw=oldYaw;S.velocity=0;S.lateralV=0;
+   if(impact>.75){S.bodyDamage=clamp(S.bodyDamage+.008*impact*impact,0,1);S.cargoIntegrity=clamp(S.cargoIntegrity-.005*impact*impact*(activeMission?.fragility||1),0,1);notice('Baumkontakt – rückwärts freifahren.')}
+   S.treeContact=true;
+  }else if(!hit)S.treeContact=false;
   const px=clamp(S.x,1,EW.SIZE-1),py=clamp(S.y,1,EW.SIZE-1);
   if(px!==S.x||py!==S.y){S.x=px;S.y=py;S.velocity=0;S.lateralV=0}
  }else{
@@ -332,7 +341,7 @@ function step(dt){
  }
  S.slip=Math.max(...ws.map(w=>w.slip));S.wheels=ws;S.maxProgress=Math.max(S.maxProgress,S.x);
  const digging=mud>.32&&sink>.18;
- const obstructed=wdata.support>.095||digging||S.slip>.28||S.scrub>.35;
+ const obstructed=S.treeContact||wdata.support>.095||digging||S.slip>.28||S.scrub>.35;
  if(S.gas>.15&&speed<.16&&obstructed)S.stuckTime+=dt;
  else if(speed>.40)S.stuckTime=Math.max(0,S.stuckTime-dt*3);
  S.stuck=S.stuckTime>2;
@@ -523,7 +532,7 @@ function tryGPU(){
  if(prefs.graphics==='classic'||gpuFailed||gpuLost||typeof RubiconGL==='undefined'){fallbackGPU();return false}
  try{
    if(!gpu)gpu=RubiconGL.create(glCanvas);
-   const world={terrain,surface,mudness,finish:FINISH,seed:expeditionMode?activeRegion.seed:routeSeed,ruts:mudRuts,open:expeditionMode,guide,guideRevision};
+   const world={terrain,surface,mudness,finish:FINISH,seed:expeditionMode?activeRegion.seed:routeSeed,ruts:mudRuts,open:expeditionMode,guide,guideRevision,region:activeRegion};
    const result=gpu.render(world,S,cam,width,height,prefs.graphics,devicePixelRatio||1);
    glCanvas.hidden=false;canvas.style.visibility='hidden';
    graphicsStatus='WebGL · '+result.ratio.toFixed(1)+'× · '+result.fps+' FPS';return true
@@ -577,19 +586,30 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
  for(const [j,color] of [[1,'#e1bd78'],[2,'#9ccfcd']]){c.strokeStyle=color;c.lineWidth=3;c.beginPath();samples.forEach((v,i)=>i?c.lineTo(X(v[0]),Y(v[j])):c.moveTo(X(v[0]),Y(v[j])));c.stroke()}
  c.font='11px system-ui';c.fillStyle='#e1bd78';c.fillText('Links',25,H-10);c.fillStyle='#9ccfcd';c.fillText('Rechts',91,H-10);c.fillStyle='#d2dbcd';c.fillText((max-min).toFixed(2)+' m ΔH',154,H-10);
  }else{
- const scale=13,cx=W/2,cy=H-23;c.fillStyle='#49574b';c.fillRect(0,0,W,H);
- const toWorld=(long,lat)=>[S.x+Math.cos(S.yaw)*long-Math.sin(S.yaw)*lat,S.y+Math.sin(S.yaw)*long+Math.cos(S.yaw)*lat];
- for(let l=-1;l<11;l+=.45)for(let a=-9;a<9;a+=.45){let [x,y]=toWorld(l,a);let h=terrain(x,y);let typ=surface(x,y);const slope=Math.hypot((terrain(x+.24,y)-terrain(x-.24,y))/.48,(terrain(x,y+.24)-terrain(x,y-.24))/.48);const rel=h-terrain(x-.9,y);
-   const m=mudness(x,y);const base=typ==='mud'?(m>.72?'#493529':m>.45?'#795238':'#a0855a'):typ==='rock'?(slope>.65?'#796658':'#c3b9a2'):typ==='slab'?'#a1b6b2':typ==='road'?'#747f80':'#be9c69';
-   c.fillStyle=shade(base,clamp(.85+.26*rel+.25*h,.65,1.35));if(!expeditionMode&&Math.abs(y)>ROAD_HALF)c.fillStyle='#657662';else if(expeditionMode&&typ==='grass')c.fillStyle='#657662';if(rutDepth(x,y)>.10)c.fillStyle='#42342e';
-   c.fillRect(cx-(a+.45)*scale,cy-l*scale,6.4,6.4)}
+ const scale=expeditionMode?8.2:13,cx=W/2,cy=H-23;c.fillStyle='#49574b';c.fillRect(0,0,W,H);
+ const co=Math.cos(S.yaw),si=Math.sin(S.yaw),toWorld=(long,lat)=>[S.x+co*long-si*lat,S.y+si*long+co*lat],toLocal=(x,y)=>[cx-(-(x-S.x)*si+(y-S.y)*co)*scale,cy-((x-S.x)*co+(y-S.y)*si)*scale];
+ const step=expeditionMode?.7:.45,side=W/2/scale,front=cy/scale;
+ for(let l=-3;l<front;l+=step)for(let a=-side;a<side;a+=step){
+  let [x,y]=toWorld(l,a);const typ=surface(x,y),z=terrain(x,y),dx=(terrain(x+.5,y)-terrain(x-.5,y)),dy=(terrain(x,y+.5)-terrain(x,y-.5));
+  const m=mudness(x,y),slope=Math.hypot(dx,dy),base=typ==='mud'?(m>.72?'#69432e':'#ac8254'):typ==='rock'?(slope>.65?'#847865':'#c3baaa'):typ==='slab'?'#a1b6b2':typ==='road'?'#747f80':typ==='grass'?'#82996b':'#b8a47a';
+  c.fillStyle=shade(base,clamp(.97+.9*dx+.64*dy,.53,1.38));
+  if(!expeditionMode&&Math.abs(y)>ROAD_HALF)c.fillStyle='#657662';if(rutDepth(x,y)>.10)c.fillStyle='#42342e';
+  c.fillRect(cx-(a+step)*scale,cy-(l+step)*scale,step*scale+.6,step*scale+.6)
+ }
+ if(expeditionMode){
+  for(const t of activeRegion.treesNear(S.x,S.y,28)){const [px,py]=toLocal(t.x,t.y);c.fillStyle='#213b2d';c.beginPath();c.arc(px,py,Math.max(3,t.spread*scale*.72),0,Math.PI*2);c.fill();c.fillStyle='#d5c6a7';c.fillRect(px-1.6,py-1.6,3.2,3.2)}
+  const pts=[planStart,...waypoints,activeMission.goal];
+  c.lineWidth=5;c.strokeStyle='#25382a';c.beginPath();pts.forEach((p,i)=>{const [px,py]=toLocal(...p);i?c.lineTo(px,py):c.moveTo(px,py)});c.stroke();
+  c.lineWidth=2.8;c.strokeStyle='#f8df8e';c.setLineDash([6,4]);c.stroke();c.setLineDash([]);
+  const [gx,gy]=toLocal(...activeMission.goal);c.strokeStyle='#ffcb70';c.lineWidth=3;c.beginPath();c.arc(gx,gy,5*scale,0,Math.PI*2);c.stroke();
+ }
  // Predicted left and right tire lines follow the actual steering curvature.
  c.strokeStyle=S.turnLoss>.35?'#f0b970':'#e7e8d2';c.lineWidth=1.8;c.setLineDash([6,4]);
  const curvature=Math.tan(S.actualSteer)/WB;
  for(const b of [-HALF_TRACK,HALF_TRACK]){c.beginPath();for(let i=0;i<=30;i++){const d=HALF_WB+i*.28,theta=curvature*d;
  const long=Math.abs(curvature)<.001?d:Math.sin(theta)/curvature,side=Math.abs(curvature)<.001?0:(1-Math.cos(theta))/curvature;
  const px=cx-(side+b*Math.cos(theta))*scale,py=cy-(long-b*Math.sin(theta))*scale;i?c.lineTo(px,py):c.moveTo(px,py)}c.stroke()}c.setLineDash([]);
- c.fillStyle='#e9eee1';c.beginPath();c.roundRect(cx-14,cy-14,28,40,4);c.fill();c.fillStyle='#38453f';c.fillRect(cx-10,cy-7,20,20);c.fillStyle='#f0f3db';c.beginPath();c.moveTo(cx,cy-32);c.lineTo(cx-7,cy-20);c.lineTo(cx+7,cy-20);c.closePath();c.fill();
+ const carWidth=scale*1.89,carLength=scale*4.88;c.fillStyle='#e9eee1';c.beginPath();c.roundRect(cx-carWidth/2,cy-carLength/2,carWidth,carLength,3);c.fill();c.fillStyle='#38453f';c.fillRect(cx-carWidth*.38,cy-carLength*.22,carWidth*.76,carLength*.47);c.fillStyle='#f0f3db';c.beginPath();c.moveTo(cx,cy-32);c.lineTo(cx-7,cy-20);c.lineTo(cx+7,cy-20);c.closePath();c.fill();
  }
 }
 function resize(force=false){
@@ -623,8 +643,12 @@ function updateUI(){
  if(expeditionMode&&activeMission){
   const d=missionDistance(),initial=Math.max(1,Math.hypot(activeMission.goal[0]-activeRegion.start[0],activeMission.goal[1]-activeRegion.start[1]));
   $('distance').textContent=Math.round(d)+' m · Fracht '+Math.round(S.cargoIntegrity*100)+'%';
+  $('nav-arrow').hidden=false;
+  const direction=Math.atan2(activeMission.goal[1]-S.y,activeMission.goal[0]-S.x)-S.yaw;
+  $('nav-arrow').style.transform='rotate('+(-direction/rad)+'deg)';
+  $('nav-arrow').title='Richtung zum Auftragsziel relativ zur Fahrzeugfront';
   $('progress').style.width=clamp((1-d/initial)*100,0,100)+'%';
- }else{$('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%'}
+ }else{$('nav-arrow').hidden=true;$('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%'}
  const gearLabel=S.direction===1?'D':'R';$('reverse').textContent=S.pendingDirection!==null?gearLabel+'→'+(S.pendingDirection===1?'D':'R'):gearLabel;$('reverse').classList.toggle('pending',S.pendingDirection!==null);
  document.querySelectorAll('[data-drive]').forEach(b=>{b.classList.toggle('selected',b.dataset.drive===S.drive);b.classList.toggle('pending',b.dataset.drive===S.pendingDrive);b.disabled=S.failed.center&&b.dataset.drive!=='2H'});
  $('drive-info').textContent=S.turnLoss>.30?'Lenkwirkung '+Math.round((1-S.turnLoss)*100)+'%':S.drive==='2H'?'Hinterrad':S.drive==='4H'?'Allrad':'Untersetzung';
@@ -639,6 +663,7 @@ function updateUI(){
  const unequal=a=>a.length===2&&Math.min(...a)<.40*Math.max(...a);
  $('hint').textContent=
  S.tipped?'Umgekippt. Bergung zum letzten sicheren Stand möglich.':
+ S.treeContact?'Baumstamm – zurücksetzen und vorbeifahren.':
  S.stuck?(S.contact>.15?(S.front?'Felskontakt: VA-Sperre öffnen und zurücksetzen.':'Felskontakt: zurücksetzen oder bergen.'):S.sink>.15?'Eingegraben: Druck reduzieren, dosiert lenken und Gas geben.':'Festgefahren: andere Fahrlinie versuchen.'):
  S.contact>.12?(S.contactKind==='bumper'?'Stoßfänger am Fels – zurück, andere Linie wählen.':'Unterboden auf Fels – nicht mit Gewalt weiter.'):
  S.tipRisk>.78?'Kippgefahr! Sofort Tempo reduzieren und Hanglinie prüfen.':
@@ -880,7 +905,7 @@ updateBtn.onclick=async()=>{if(!remoteVersion&&!waiting){await checkUpdate(true)
 window.addEventListener('online',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});setInterval(checkUpdate,60000);checkUpdate();
 // Expedition board, saved mission and route planner. No server or network
 // navigation: positions are actual world coordinates in the same heightfield.
-let mapCache=null,mapCacheRegion='',pendingFinish=null;
+let mapCache=null,mapCacheRegion='',pendingFinish=null,mapCamera={x:250,y:250,zoom:1},mapPointers=new Map(),mapGesture=null;
 function saveExpedition(){
  if(!EW||!profile||!expeditionMode||!activeMission||S.finish)return;
  profile.health={center:S.damage.center,front:S.damage.front,rear:S.damage.rear,tires:S.damage.tires,body:S.bodyDamage};
@@ -904,11 +929,11 @@ function startExpedition(id,resume=false){
  if(profile.active&&!resume)return;
  releaseControls();expeditionMode=true;activeRegion=r;selectedRegion=r;activeMission=m;
  terrainCache.clear();mudRuts.clear();
- Object.assign(S,{x:saved?.position[0]??r.start[0],y:saved?.position[1]??r.start[1],yaw:saved?.yaw??0,velocity:0,pitch:0,roll:0,gas:0,steer:0,drive:saved?.drive??'2H',rear:!!saved?.rear,front:!!saved?.front,sway:!!saved?.sway,direction:saved?.direction??1,elapsed:saved?.elapsed??0,finish:false,started:!!saved?.started,travel:saved?.travel??0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:saved?.tipped??false,stuckTime:saved?.stuckTime??0,stuck:(saved?.stuckTime??0)>2,lateralV:0,recoveries:saved?.recoveries??0,checkpoint:saved?.checkpoint?.[0]??r.start[0],checkpointY:saved?.checkpoint?.[1]??r.start[1],checkpointYaw:saved?.checkpointYaw??0,pendingDrive:null,pendingDirection:null,cargoIntegrity:saved?.cargo??1,pressure:saved?.pressure??2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
+ Object.assign(S,{x:saved?.position[0]??r.start[0],y:saved?.position[1]??r.start[1],yaw:saved?.yaw??0,velocity:0,pitch:0,roll:0,gas:0,steer:0,drive:saved?.drive??'2H',rear:!!saved?.rear,front:!!saved?.front,sway:!!saved?.sway,direction:saved?.direction??1,elapsed:saved?.elapsed??0,finish:false,started:!!saved?.started,travel:saved?.travel??0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:saved?.tipped??false,stuckTime:saved?.stuckTime??0,stuck:(saved?.stuckTime??0)>2,lateralV:0,recoveries:saved?.recoveries??0,checkpoint:saved?.checkpoint?.[0]??r.start[0],checkpointY:saved?.checkpoint?.[1]??r.start[1],checkpointYaw:saved?.checkpointYaw??0,pendingDrive:null,pendingDirection:null,cargoIntegrity:saved?.cargo??1,treeContact:false,pressure:saved?.pressure??2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
  // A restored tipped Jeep is recoverable: its checkpoint must be safe.
  if(saved?.ruts)for(const [key,depth] of saved.ruts)mudRuts.set(key,depth)
  applySavedHealth();if(S.failed.center)applyDrive('2H');else if(S.drive!=='4L'){S.rear=false;S.front=false}if(S.failed.rear){S.rear=false;S.front=false}if(S.failed.front)S.front=false;const w=sampleWheels();S.wheels=w.ws;S.z=w.z;S.pitch=w.p;S.roll=S.tipped?1.32:w.roll;camX=S.x;camY=S.y;camZ=terrain(S.x,S.y);cameraAngle=S.yaw-2.06;setView(0);
- planStart=saved?.start??[S.x,S.y];waypoints=saved?.waypoints??[];rebuildGuide();S.finish=false;physicsFault=false;nextRetry=0;
+ mapCamera={x:250,y:250,zoom:1};planStart=saved?.start??[S.x,S.y];waypoints=saved?.waypoints??[];rebuildGuide();S.finish=false;physicsFault=false;nextRetry=0;
  $('expedition-dialog').hidden=true;$('finish').hidden=true;$('map-open').hidden=false;$('map-dialog').hidden=true;
  saveExpedition();updateUI();
  if(resume){paused=false;notice('Gespeicherten Auftrag fortgesetzt.')}else openMap();
@@ -960,38 +985,96 @@ function openMap(){
  if(!expeditionMode||!activeMission||S.finish)return;
  releaseControls();paused=true;$('map-dialog').hidden=false;$('map-title').textContent=activeRegion.name+' · '+activeMission.goalName;drawMap();saveExpedition();
 }
+function mapClamp(){const half=EW.SIZE/(2*mapCamera.zoom);mapCamera.x=clamp(mapCamera.x,half,EW.SIZE-half);mapCamera.y=clamp(mapCamera.y,half,EW.SIZE-half)}
+function mapXY(x,y,W=460,H=460){return [W/2+(x-mapCamera.x)*W/EW.SIZE*mapCamera.zoom,H/2-(y-mapCamera.y)*H/EW.SIZE*mapCamera.zoom]}
+function mapWorld(px,py,W=460,H=460){return [clamp(mapCamera.x+(px-W/2)*EW.SIZE/(W*mapCamera.zoom),0,EW.SIZE),clamp(mapCamera.y-(py-H/2)*EW.SIZE/(H*mapCamera.zoom),0,EW.SIZE)]}
+function mapZoom(factor,center=null){if(!activeRegion)return;mapCamera.zoom=clamp(mapCamera.zoom*factor,1,6);if(center){mapCamera.x=center[0];mapCamera.y=center[1]}mapClamp();drawMap()}
+function makeMapBase(r){
+ // A continuous elevation model rather than rectangular surface tiles.
+ // Sample each height once, derive hillshade and both contour directions.
+ const n=320,step=EW.SIZE/n,canvas=document.createElement('canvas');canvas.width=n;canvas.height=n;
+ const g=canvas.getContext('2d'),h=new Float32Array(n*n),mat=new Uint8Array(n*n),wet=new Float32Array(n*n);
+ const palette=[[125,153,100],[179,166,131],[138,97,64],[161,155,145]];
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=(i+.5)*step,y=EW.SIZE-(j+.5)*step,k=j*n+i;h[k]=r.terrain(x,y);mat[k]=({grass:0,dirt:1,mud:2,rock:3})[r.surface(x,y)]??0;wet[k]=r.mudness(x,y)}
+ const get=(i,j)=>h[clamp(j,0,n-1)*n+clamp(i,0,n-1)],im=g.createImageData?.(n,n);
+ const px=im?.data||null;
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const k=j*n+i,z=h[k],dx=(get(i+1,j)-get(i-1,j))/(2*step),dy=(get(i,j-1)-get(i,j+1))/(2*step),normalZ=1/Math.hypot(dx,dy,1);
+  const relief=clamp(.54+.56*(.76+.47*dx+.47*dy)*normalZ,.45,1.28);
+  const contour=Math.floor(z/3)!==Math.floor(get(i+1,j)/3)||Math.floor(z/3)!==Math.floor(get(i,j+1)/3);
+  const major=Math.floor(z/15)!==Math.floor(get(i+1,j)/15)||Math.floor(z/15)!==Math.floor(get(i,j+1)/15);
+  const steep=clamp((Math.hypot(dx,dy)-.25)*1.5,0,.60),col=palette[mat[k]],v=relief*(contour?(major?.62:.79):1)*(1-.13*wet[k]);
+  const rgb=col.map((c,m)=>Math.round(clamp(c*v+(m===0?steep*28:0),0,255)));
+  if(px){px[k*4]=rgb[0];px[k*4+1]=rgb[1];px[k*4+2]=rgb[2];px[k*4+3]=255}
+  else {g.fillStyle='rgb('+rgb.join(',')+')';g.fillRect(i,j,1,1)}
+ }
+ if(im)g.putImageData(im,0,0);
+ return canvas
+}
 function drawMap(){
  if(!activeRegion)return;
- const c=$('planning-map'),W=c.width,H=c.height,cc=c.getContext('2d'),size=EW.SIZE,X=x=>x/size*W,Y=y=>(size-y)/size*H;
- if(!mapCache||mapCacheRegion!==activeRegion.id){
-  mapCache=document.createElement('canvas');mapCache.width=W;mapCache.height=H;mapCacheRegion=activeRegion.id;const g=mapCache.getContext('2d'),step=4;
-  for(let x=0;x<size;x+=step)for(let y=0;y<size;y+=step){const xx=x+step/2,yy=y+step/2,z=activeRegion.terrain(xx,yy),surf=activeRegion.surface(xx,yy);
-   const v=clamp(.83+z*.007,.76,1.3),col={road:'#858b89',dirt:'#baa77d',mud:'#745745',rock:'#b0aaa0',grass:'#81966e'}[surf]||'#81966e';
-   g.fillStyle=shade(col,v);g.fillRect(X(x),Y(y+step),step/size*W+.7,step/size*H+.7);
-   // Sparse contour transitions reveal broad slope and ridges.
-   if(Math.floor(z/6)!==Math.floor(activeRegion.terrain(xx+step,yy)/6)){g.fillStyle='rgba(28,48,29,.28)';g.fillRect(X(x),Y(y+step),1.1,step/size*H)}
-  }
-  g.lineCap='round';g.lineJoin='round';
-  for(const road of activeRegion.roads){g.strokeStyle=road.type==='road'?'#d7d9cd':'#cabe9b';g.lineWidth=Math.max(2,road.width*2/size*W);g.beginPath();road.points.forEach((v,i)=>i?g.lineTo(X(v[0]),Y(v[1])):g.moveTo(X(v[0]),Y(v[1])));g.stroke()}
-  g.font='11px system-ui';g.textAlign='left';for(const site of activeRegion.sites){g.fillStyle='#1f2c24';g.beginPath();g.arc(X(site.point[0]),Y(site.point[1]),4,0,2*Math.PI);g.fill();g.fillStyle='#18261d';g.fillText(site.name,X(site.point[0])+6,Y(site.point[1])-6)}
+ const c=$('planning-map'),W=c.width,H=c.height,cc=c.getContext('2d'),size=EW.SIZE,X=x=>mapXY(x,mapCamera.y,W,H)[0],Y=y=>mapXY(mapCamera.x,y,W,H)[1],scale=W/size*mapCamera.zoom,ui=W/460;
+ if(!mapCache||mapCacheRegion!==activeRegion.id){mapCache=makeMapBase(activeRegion);mapCacheRegion=activeRegion.id}
+ const zoom=mapCamera.zoom,span=mapCache.width/zoom,sx=(mapCamera.x/size-.5/zoom)*mapCache.width,sy=((size-mapCamera.y)/size-.5/zoom)*mapCache.height;
+ cc.clearRect(0,0,W,H);cc.imageSmoothingEnabled=true;cc.drawImage(mapCache,sx,sy,span,span,0,0,W,H);cc.lineCap='round';cc.lineJoin='round';
+ // North-up grid provides distance and orientation even when zoomed.
+ const grid=zoom>=3?25:50;cc.lineWidth=ui;cc.strokeStyle='rgba(236,245,219,.16)';cc.beginPath();
+ for(let i=0;i<=size;i+=grid){cc.moveTo(X(i),0);cc.lineTo(X(i),H);cc.moveTo(0,Y(i));cc.lineTo(W,Y(i))}cc.stroke();
+ // Actual trunk locations. Canopies show the grove without hiding route markers.
+ for(const t of activeRegion.trees){const x=X(t.x),y=Y(t.y);if(x<-10||x>W+10||y<-10||y>H+10)continue;cc.fillStyle='#294c37';cc.beginPath();cc.arc(x,y,Math.max(1.7*ui,t.spread*scale),0,Math.PI*2);cc.fill();if(zoom>=2.4){cc.fillStyle='#d0c3a0';cc.beginPath();cc.arc(x,y,Math.max(1.1*ui,t.radius*scale),0,Math.PI*2);cc.fill()}}
+ const points=[planStart,...waypoints,activeMission.goal];
+ cc.beginPath();points.forEach((p,i)=>i?cc.lineTo(X(p[0]),Y(p[1])):cc.moveTo(X(p[0]),Y(p[1])));cc.lineWidth=5.8*ui;cc.strokeStyle='rgba(25,34,25,.86)';cc.stroke();cc.strokeStyle='#ffe2a0';cc.lineWidth=3.0*ui;cc.setLineDash([8*ui,5*ui]);cc.stroke();cc.setLineDash([]);
+ function label(text,x,y,color='#f2f2df',align='left'){
+  if(x<-10||y<-10||x>W+10||y>H+10)return;
+  cc.font='600 '+(13*ui)+'px system-ui';cc.textAlign=align;cc.textBaseline='middle';cc.strokeStyle='#233229';cc.lineWidth=4.2*ui;cc.strokeText(text,x,y);cc.fillStyle=color;cc.fillText(text,x,y)
  }
- cc.drawImage(mapCache,0,0);cc.lineCap='round';cc.lineJoin='round';const points=[planStart,...waypoints,activeMission.goal];
- cc.strokeStyle='#fcf1ac';cc.lineWidth=2.2;cc.setLineDash([6,3]);cc.beginPath();points.forEach((p,i)=>i?cc.lineTo(X(p[0]),Y(p[1])):cc.moveTo(X(p[0]),Y(p[1])));cc.stroke();cc.setLineDash([]);
- for(let i=0;i<waypoints.length;i++){const p=waypoints[i];cc.fillStyle='#e8dfaa';cc.beginPath();cc.arc(X(p[0]),Y(p[1]),6,0,Math.PI*2);cc.fill();cc.fillStyle='#28382b';cc.font='10px system-ui';cc.textAlign='center';cc.fillText(String(i+1),X(p[0]),Y(p[1])+3)}
- const goal=activeMission.goal;cc.strokeStyle='#ffce80';cc.lineWidth=2.5;cc.beginPath();cc.arc(X(goal[0]),Y(goal[1]),7,0,Math.PI*2);cc.stroke();
- cc.fillStyle='#eef7e5';cc.beginPath();cc.arc(X(S.x),Y(S.y),5,0,Math.PI*2);cc.fill();cc.strokeStyle='#17291f';cc.stroke();cc.strokeStyle='#eef7e5';cc.beginPath();cc.moveTo(X(S.x),Y(S.y));cc.lineTo(X(S.x)+Math.cos(S.yaw)*12,Y(S.y)-Math.sin(S.yaw)*12);cc.stroke();
- const risk=EW.routeRisk(activeRegion,points);$('map-info').textContent=(waypoints.length?'Plan: ':'Direktlinie: ')+Math.round(risk.length)+' m · Schlamm '+Math.round(risk.mud)+' m · Fels '+Math.round(risk.rock)+' m · Neigung bis '+Math.round(risk.grade)+'° (Schätzung)';
- $('map-undo').disabled=!waypoints.length;
+ for(const site of activeRegion.sites){if(site.name===activeMission.goalName)continue;const x=X(site.point[0]),y=Y(site.point[1]);cc.fillStyle='#ecebd1';cc.strokeStyle='#253429';cc.lineWidth=2*ui;cc.fillRect(x-3.5*ui,y-3.5*ui,7*ui,7*ui);cc.strokeRect(x-3.5*ui,y-3.5*ui,7*ui,7*ui);if(zoom>1.3||site.name==='Basis')label(site.name,x+7*ui,y-10*ui)}
+ for(let i=0;i<waypoints.length;i++){const p=waypoints[i],x=X(p[0]),y=Y(p[1]);cc.fillStyle='#ffe2a0';cc.strokeStyle='#333e30';cc.lineWidth=2*ui;cc.beginPath();cc.arc(x,y,8*ui,0,Math.PI*2);cc.fill();cc.stroke();cc.fillStyle='#29352c';cc.font='700 '+11*ui+'px system-ui';cc.textAlign='center';cc.textBaseline='middle';cc.fillText(String(i+1),x,y)}
+ const goal=activeMission.goal,gx=X(goal[0]),gy=Y(goal[1]);cc.strokeStyle='#242d23';cc.lineWidth=5*ui;cc.beginPath();cc.arc(gx,gy,Math.max(11*ui,5*scale),0,Math.PI*2);cc.stroke();cc.strokeStyle='#ffcb78';cc.lineWidth=3*ui;cc.stroke();
+ cc.fillStyle='#ffcb78';cc.beginPath();cc.arc(gx,gy,3.5*ui,0,Math.PI*2);cc.fill();label(activeMission.goalName,gx+(gx>W*.66?-15:15)*ui,gy-14*ui,'#ffe9b5',gx>W*.66?'right':'left');
+ const x=X(S.x),y=Y(S.y),co=Math.cos(S.yaw),si=-Math.sin(S.yaw),u=12*ui;
+ cc.fillStyle='#6ce2f9';cc.strokeStyle='#17343b';cc.lineWidth=2.5*ui;cc.beginPath();cc.moveTo(x+co*u,y+si*u);cc.lineTo(x-co*u*.72-si*u*.55,y-si*u*.72+co*u*.55);cc.lineTo(x-co*u*.40,y-si*u*.40);cc.lineTo(x-co*u*.72+si*u*.55,y-si*u*.72-co*u*.55);cc.closePath();cc.fill();cc.stroke();label('Jeep',x+(x>W*.66?-14:14)*ui,y+15*ui,'#a8f4ff',x>W*.66?'right':'left');
+ // If the destination is outside the zoomed viewport, place a directional label at its edge.
+ if(gx<12*ui||gx>W-12*ui||gy<12*ui||gy>H-12*ui){
+  const ex=clamp(gx,26*ui,W-26*ui),ey=clamp(gy,32*ui,H-27*ui);label('Ziel '+Math.round(missionDistance())+' m',clamp(ex,65*ui,W-65*ui),ey,'#ffe5a0','center')
+ }
+ cc.fillStyle='rgba(24,41,31,.85)';cc.fillRect(8*ui,8*ui,40*ui,43*ui);label('N',28*ui,18*ui,'#fff7dd','center');
+ cc.fillStyle='#f3e7c4';cc.beginPath();cc.moveTo(28*ui,25*ui);cc.lineTo(22*ui,42*ui);cc.lineTo(34*ui,42*ui);cc.closePath();cc.fill();
+ const bar=zoom>=3?25:50,by=H-15*ui;cc.strokeStyle='#20332a';cc.lineWidth=5*ui;cc.beginPath();cc.moveTo(12*ui,by);cc.lineTo(12*ui+bar*scale,by);cc.stroke();cc.strokeStyle='#f6f0d7';cc.lineWidth=2*ui;cc.stroke();label(bar+' m',12*ui,by-9*ui,'#f6f0d7');
+ const risk=EW.routeRisk(activeRegion,points);$('map-info').textContent=(waypoints.length?'Plan: ':'Direktlinie: ')+Math.round(risk.length)+' m · Schlamm '+Math.round(risk.mud)+' m · Fels '+Math.round(risk.rock)+' m · Wald '+Math.round(risk.wood)+' m · bis '+Math.round(risk.grade)+'° Neigung (Schätzung)';
+ $('map-undo').disabled=!waypoints.length;$('map-minus').disabled=zoom<=1;$('map-plus').disabled=zoom>=6;
 }
+function mapClient(e){const c=$('planning-map'),r=c.getBoundingClientRect();return [(e.clientX-r.left)/r.width*c.width,(e.clientY-r.top)/r.height*c.height]}
+function mapEnd(e,cancel=false){
+ const p=mapPointers.get(e.pointerId),tap=p&&!cancel&&mapPointers.size===1&&!mapGesture?.moved;
+ mapPointers.delete(e.pointerId);
+ if(tap){if(waypoints.length>=20){notice('Maximal 20 Wegpunkte.')}else{const c=$('planning-map');waypoints.push(mapWorld(...mapClient(e),c.width,c.height));rebuildGuide();drawMap();saveExpedition()}}
+ if(!mapPointers.size)mapGesture=null;else if(mapGesture)mapGesture.moved=true
+}
+
 if(EW){
  $('reset').textContent='☰';$('reset').setAttribute('aria-label','Aufträge und Regionen');$('settings-new-route').textContent='Aufträge und Regionen';$('map-open').hidden=false;
  $('map-open').onclick=()=>{if(expeditionMode&&activeMission&&!S.finish)openMap();else openExpeditionBoard()};
  $('map-close').onclick=$('map-drive').onclick=()=>{$('map-dialog').hidden=true;paused=false;saveExpedition()};
  $('map-undo').onclick=()=>{waypoints.pop();rebuildGuide();drawMap();saveExpedition()};
  $('map-clear').onclick=()=>{planStart=[S.x,S.y];waypoints=[];rebuildGuide();drawMap();saveExpedition()};
- $('planning-map').addEventListener('pointerup',e=>{if(waypoints.length>=20){notice('Maximal 20 Wegpunkte.');return}const rect=$('planning-map').getBoundingClientRect();
-  const x=clamp((e.clientX-rect.left)/rect.width*EW.SIZE,0,EW.SIZE),y=clamp((1-(e.clientY-rect.top)/rect.height)*EW.SIZE,0,EW.SIZE);waypoints.push([x,y]);rebuildGuide();drawMap();saveExpedition()
+ $('nav-arrow').onclick=()=>openMap();
+ $('map-plus').onclick=()=>mapZoom(1.5);$('map-minus').onclick=()=>mapZoom(1/1.5);
+ $('map-overview').onclick=()=>{mapCamera={x:250,y:250,zoom:1};drawMap()};
+ $('map-jeep').onclick=()=>{mapCamera={x:S.x,y:S.y,zoom:3};mapClamp();drawMap()};
+ const map=$('planning-map');
+ map.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();const p=mapClient(e);mapPointers.set(e.pointerId,{p,start:p});map.setPointerCapture(e.pointerId);
+  if(mapPointers.size===1)mapGesture={moved:false};else mapGesture={moved:true};
  });
+ map.addEventListener('pointermove',e=>{const p=mapPointers.get(e.pointerId);if(!p)return;const next=mapClient(e),old=p.p;const was=mapPointers.size;
+  if(was===2){const other=[...mapPointers].find(([id])=>id!==e.pointerId)[1].p;const d0=Math.hypot(old[0]-other[0],old[1]-other[1]),d1=Math.hypot(next[0]-other[0],next[1]-other[1]);if(d0>3&&d1>3){const anchor=mapWorld((old[0]+other[0])/2,(old[1]+other[1])/2,map.width,map.height);
+   mapCamera.zoom=clamp(mapCamera.zoom*d1/d0,1,6);
+   const shift=mapWorld((next[0]+other[0])/2,(next[1]+other[1])/2,map.width,map.height);mapCamera.x+=anchor[0]-shift[0];mapCamera.y+=anchor[1]-shift[1];mapClamp();drawMap()}}
+  else if(was===1){if(Math.hypot(next[0]-p.start[0],next[1]-p.start[1])>7*map.width/460)mapGesture.moved=true;
+   if(mapGesture.moved){mapCamera.x-=(next[0]-old[0])*EW.SIZE/(map.width*mapCamera.zoom);mapCamera.y+=(next[1]-old[1])*EW.SIZE/(map.height*mapCamera.zoom);mapClamp();drawMap()}}
+  p.p=next;
+ });
+ map.addEventListener('pointerup',e=>mapEnd(e));map.addEventListener('pointercancel',e=>mapEnd(e,true));map.addEventListener('lostpointercapture',e=>mapEnd(e,true));map.addEventListener('wheel',e=>{e.preventDefault();mapZoom(Math.exp(-e.deltaY*.002))},{passive:false});
  $('exp-resume').onclick=()=>{if(!profile.active)return;if(expeditionMode&&activeMission?.id===profile.active.id&&!S.finish){$('expedition-dialog').hidden=true;paused=false}else startExpedition(profile.active.id,true)};
  $('exp-abort').onclick=()=>{if(!profile.active)return;saveExpedition();profile.active=null;activeMission=null;activeRegion=null;expeditionMode=false;guide=[];guideRevision++;terrainCache.clear();persistProfile();reset();paused=true;renderExpeditionBoard()};
  $('exp-repair').onclick=()=>{if(profile.active)return;const price=repairPrice();if(price&&(profile.credits>=price||criticalHealth())){profile.credits-=price;for(const k in profile.health)profile.health[k]=0;persistProfile();renderExpeditionBoard()}};
