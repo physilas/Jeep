@@ -4,6 +4,20 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.3.0 – Expeditionen
+
+- Zwei fest definierte, deterministische Regionen von je 500 × 500 m: **Falkental** und **Steinpass**. Der Steinpass wird nach zwei unterschiedlichen erfolgreich erledigten Aufträgen freigeschaltet. Die seitlichen Parcoursgrenzen gelten ausschließlich im weiterhin verfügbaren Training.
+- Sechs Aufträge mit unterschiedlichen Zielen, Frachtmassen, Mindestzustand der Ladung und teils festen Fahrzeitlimits. Das Ziel ist ein räumlicher Zielkreis (5 m), in dem der Jeep zum Stillstand kommen muss.
+- Karte mit realem Höhenfeld und Oberflächen, beliebigen Wegpunkten (bis 20), geschätzter Strecke, Fels-/Schlammanteil und Hangneigung. Die gestrichelte, halbtransparente Linie im Gelände ist freiwillig; eine Direktlinie ist keine Sicherheitsempfehlung. Wegpunkte müssen nicht abgefahren werden.
+- Ein gemeinsames Terrainmodell für Reifenkontakt, Karte, WebGL-Kacheln und Canvas-Fallback. Gelände ist lokal gerendert; der äußerste Kartenrand besitzt einen natürlichen Geländerücken und eine begrenzte Weltgröße.
+- Tatsächliche Frachtmasse beeinflusst Kräfte und Schwerpunkt. Schnelle Felskontakte, abrupte Neigung und Umkippen schädigen die Ladung. Auszahlung bei erfolgreicher Zustellung, Schäden bleiben bestehen.
+- Lokaler Spielstand auf iPhone/Browser (automatisch während der Fahrt und beim Verlassen): Konto, erledigte Aufträge, aktive Mission, Position, Route, Fahrzeugschäden, Druck, Schaltung und bis zu 2.000 Schlammrillen der aktiven Fahrt.
+- Werkstatt zwischen Einsätzen: Reparaturen und drei physikalisch wirksame Upgrade-Optionen (Mud-Terrain, Unterfahrschutz, Fahrwerkslift), die nach Kauf an- und abmontiert werden können. Bei ausgefallenem Antrieb kann der Notservice auf Rechnung erfolgen, damit ein negatives Guthaben den Spielstand nicht dauerhaft blockiert. Upgrades verändern bewusst nicht die fabrikmäßigen Referenzmaße des unveränderten Basismodells.
+- Bei neuem Auftrag startet der Jeep an der Regionsbasis; keine Werkstatt-Fahrt oder Rückkehrpflicht in dieser ersten spielbaren Version. Dynamisches Wetter, Wasserphysik, Gebäudemodelle und Bergung anderer Fahrzeuge sind noch nicht implementiert.
+- '☰' öffnet die Auftragsübersicht; 'Karte' öffnet den Routenplaner. Fortsetzen, Abbruch, Reparatur und Training sind getrennte Aktionen.
+
+Tests: `node tests/expedition.cjs` fährt echte Aufträge über das Höhenfeld, prüft freie Bewegung, Wegpunkte, Freischaltung, Speichern, Ziel- und Frachtevaluation sowie die 3D-Geometrie der Welt.
+
 ## Version 0.2.7 – Kamerazoom
 
 - In allen Kameramodi per Zwei-Finger-Geste oder mit den Plus-/Minus-Tasten zoomen (Mausrad auf Desktop). Der gewählte Zoom bleibt auch beim Wechsel der Kamera und nach einem Neustart der App erhalten.

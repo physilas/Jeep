@@ -388,9 +388,9 @@ const RubiconGL=(()=>{
   for(let i=0;i<N;i++)for(let j=0;j<8;j++)m.quad(ids[i*8+j],ids[i*8+(j+1)%8],ids[(i+1)*8+(j+1)%8],ids[(i+1)*8+j]);return m
  }
  function random(seed){let n=seed>>>0;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}}
- const land=(world,x,y)=>{const q=Math.abs(y),h=world.terrain(x,y),blend=sm(6.4,13,q);return h+blend*(.5+.65*Math.sin(x*.11+y*.15)+.43*Math.sin(x*.24-y*.28)+.25*Math.cos(y*.45+x*.18))};
+ const land=(world,x,y)=>{if(world.open)return world.terrain(x,y);const q=Math.abs(y),h=world.terrain(x,y),blend=sm(6.4,13,q);return h+blend*(.5+.65*Math.sin(x*.11+y*.15)+.43*Math.sin(x*.24-y*.28)+.25*Math.cos(y*.45+x*.18))};
  const baseColor={road:'#777f80',dirt:'#a48b66',mud:'#64503d',rock:'#b0aa96',grass:'#7e9263',slab:'#929e99'};
- function groundColor(world,x,y,h,n){let type=Math.abs(y)>5.4?'grass':world.surface(x,y);
+ function groundColor(world,x,y,h,n){let type=world.open?world.surface(x,y):Math.abs(y)>5.4?'grass':world.surface(x,y);
   const noise=.96+.035*Math.sin(x*5.13+y*8.01)+.035*Math.cos(x*7.37-y*5.82),slope=1-n[2];
   const base=rgba(baseColor[type]||baseColor.dirt);let c=mul(base,noise*(type==='rock'?(1-.23*slope):1));
   if(type==='mud')c=mul(c,1-.34*world.mudness(x,y));
@@ -421,6 +421,28 @@ const RubiconGL=(()=>{
   }
   return m;
  }
+ // Free-roaming terrain uses square chunks in both x and y, not a strip.
+ function expeditionChunk(world,ix,iy){
+  const m=new Mesh(),size=16,N=32,d=size/N,n=N+1,x0=ix*size,y0=iy*size,h=[];
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)h.push(world.terrain(x0+i*d,y0+j*d));
+  const H=(i,j)=>h[clamp(j,0,N)*n+clamp(i,0,N)];
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){
+   const x=x0+i*d,y=y0+j*d,z=H(i,j),gx=(H(i+1,j)-H(i-1,j))/((i===0||i===N)?d:2*d),gy=(H(i,j+1)-H(i,j-1))/((j===0||j===N)?d:2*d),normal=unit([-gx,-gy,1]);
+   const {c,mat}=groundColor(world,x,y,z,normal);m.v([x,y,z],normal,c,mat)
+  }
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*n+i;m.quad(k,k+1,k+n+1,k+n)}
+  return m
+ }
+ function expeditionScenery(world,ix,iy){
+  const m=new Mesh(),rnd=random((world.seed*928371+ix*71237+iy*43121)>>>0),x0=ix*16,y0=iy*16;
+  // Only short decorative vegetation; terrain bumps are the true colliders.
+  for(let i=0;i<80;i++){const x=x0+rnd()*16,y=y0+rnd()*16;if(world.surface(x,y)!=='grass')continue;
+   const z=world.terrain(x,y),height=.10+rnd()*.30,col=rnd()<.48?'#61784b':'#869758';
+   for(let j=0;j<3;j++){const a=rnd()*TAU,r=.07,px=Math.cos(a)*r,py=Math.sin(a)*r;m.face([[x-px,y-py,z],[x+px,y+py,z],[x+px*.8,y+py*.8,z+height]],col,M.leaf,[0,0,1])}
+  }
+  return m
+ }
+ function routeMesh(world){const m=new Mesh();for(const q of world.guide||[])m.face(q.points,q.color,30,[0,0,1]);return m}
  function sceneryChunk(world,index){
   const m=new Mesh(),rnd=random((world.seed*928371+index*71237)>>>0),x0=index*10;
   // Grass tufts and shrubs along the shoulder, always beyond driveable ground.
@@ -483,6 +505,7 @@ const RubiconGL=(()=>{
  }
  void main(){
    vec3 n=normalize(vNormal);float k=vMat;vec3 c=vColor;
+   if(k>29.5){outColor=vec4(c,.48);return;}
    float gran=noise(vWorld.xy*14.7),large=noise(vWorld.xy*1.6),mid=noise(vWorld.xy*5.3);
    float shin=0.04,ph=22.;
    if(k<7.5){
@@ -548,14 +571,19 @@ const RubiconGL=(()=>{
   const body=upload(jlMesh()),wheel=upload(wheelMesh()),axle=upload(cylinderUnit(.067,'#303a3a')),shock=upload(cylinderUnit(.041,'#878e8a')),spring=upload(springUnit());
   const differential=upload(differentialMesh());
   const spareMount=product(translate([JL.spareX,0,JL.spareZ]),rz(PI/2));
-  const chunks=new Map();let seed=null,rutMesh=null,rutSignature='',frameNo=0;
+  const chunks=new Map();let seed=null,rutMesh=null,rutSignature='',frameNo=0,guideMesh=null,guideRevision=-1;
   let ratio=1.65,mean=16.7,lastTime=0,lastResize=0,shadowEnabled=true;
   const shadowSize=1024,shadowTex=gl.createTexture(),shadowFbo=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,shadowSize,shadowSize,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTex,0);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);shadowEnabled=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  function invalidate(){for(const q of chunks.values()){free(q.ground);free(q.scenery)}chunks.clear();free(rutMesh);rutMesh=null;rutSignature='';}
+  function invalidate(){for(const q of chunks.values()){free(q.ground);free(q.scenery)}chunks.clear();free(rutMesh);rutMesh=null;rutSignature='';free(guideMesh);guideMesh=null;guideRevision=-1;}
   function chunk(world,i){let q=chunks.get(i);if(!q){q={ground:upload(terrainChunk(world,i)),scenery:upload(sceneryChunk(world,i))};chunks.set(i,q)}return q}
+  function openChunk(world,ix,iy){
+   const key=ix+':'+iy;let q=chunks.get(key);
+   if(q){chunks.delete(key);chunks.set(key,q);return q}
+   q={ground:upload(expeditionChunk(world,ix,iy)),scenery:upload(expeditionScenery(world,ix,iy))};chunks.set(key,q);return q
+  }
   function ruts(world){
    // The simulation owns the rut map. Darkened footprints never affect physics.
    let signature=world.ruts.size+':';for(const [key,val] of world.ruts)if(val>.04)signature+=key+'='+Math.round(val*8)+',';
@@ -581,7 +609,12 @@ const RubiconGL=(()=>{
    const light=unit([-.58,-.54,.90]),lr=unit(cross([0,0,1],light)),lu=unit(cross(light,lr)),lp=ortho(lr,lu,light,cam.target,19,19,32);
    const visible=[],carModel=modelBody(s),meshes=[{mesh:body,model:carModel},{mesh:wheel,model:product(carModel,spareMount)}];
    const reach=Math.min(54,Math.max(28,range+hhWorld/Math.max(.26,cam.toward[2])+5));
-   for(let i=Math.floor((cam.target[0]-reach)/10);i<=Math.floor((cam.target[0]+reach)/10);i++){const q=chunk(world,i);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
+   if(world.open){
+    const r=clamp(range+hhWorld/Math.max(.35,cam.toward[2])+3,17,36);
+    for(let i=Math.floor((cam.target[0]-r)/16);i<=Math.floor((cam.target[0]+r)/16);i++)for(let j=Math.floor((cam.target[1]-r)/16);j<=Math.floor((cam.target[1]+r)/16);j++){const q=openChunk(world,i,j);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
+    while(chunks.size>58){const key=chunks.keys().next().value,q=chunks.get(key);free(q.ground);free(q.scenery);chunks.delete(key)}
+    if(guideRevision!==world.guideRevision){free(guideMesh);const m=routeMesh(world);guideMesh=m.indices.length?upload(m):null;guideRevision=world.guideRevision}
+   }else for(let i=Math.floor((cam.target[0]-reach)/10);i<=Math.floor((cam.target[0]+reach)/10);i++){const q=chunk(world,i);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
    for(let i=0;i<4;i++){const q=s.wheels[i];if(!q)continue;
      const wm=product(translate([q.x,q.y,q.centerZ]),product(rz(s.yaw+(i<2?s.wheelAngle:0)),ry(-(s.wheelSpin[i]||0))));meshes.push({mesh:wheel,model:wm});
      const top=transform(carModel,[q.a,q.b*.77,.03]),bottom=[q.x,q.y,q.centerZ];meshes.push({mesh:shock,model:basisY(bottom,top)},{mesh:spring,model:basisY(mixVector(bottom,top,.08),mixVector(bottom,top,.94))});
@@ -599,6 +632,7 @@ const RubiconGL=(()=>{
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.uniform1i(A.uShadow,0);
    for(const q of visible)drawMesh(q.mesh,q.model,A.uModel);
    drawMesh(rutMesh,identity,A.uModel);
+   if(world.open&&guideMesh){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);drawMesh(guideMesh,identity,A.uModel);gl.depthMask(true);gl.disable(gl.BLEND)}
    gl.uniform1f(A.uMud,Math.min(1,(s.damage?.tires||0)*2+(s.sink||0)*2));for(const q of meshes)drawMesh(q.mesh,q.model,A.uModel);
    gl.bindVertexArray(null);
    if(frameNo===1&&gl.getError()!==gl.NO_ERROR)throw Error('WebGL-Zeichenfehler');
@@ -608,6 +642,6 @@ const RubiconGL=(()=>{
   return {render,dispose};
  }
  const mixVector=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
- return {create,geometry:{jlMesh,wheelMesh,differentialMesh,terrainChunk,sceneryChunk,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
+ return {create,geometry:{jlMesh,wheelMesh,differentialMesh,terrainChunk,expeditionChunk,routeMesh,sceneryChunk,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=RubiconGL;

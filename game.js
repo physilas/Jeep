@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.2.7', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.3.0', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
@@ -17,6 +17,13 @@ function makeCourse(seed){
 }
 let course=makeCourse(routeSeed);
 const mudRuts=new Map();
+const EW=typeof ExpeditionWorld!=='undefined'?ExpeditionWorld:null;
+let profile=EW?EW.load((()=>{try{return localStorage.getItem('rubiconExpedition1')}catch(e){return null}})()):null;
+let expeditionMode=false,activeMission=null,activeRegion=null,selectedRegion=EW?.regions[0]||null,planStart=null,waypoints=[],guide=[],guideRevision=0,lastSave=0;
+const missionDistance=()=>activeMission?Math.hypot(activeMission.goal[0]-S.x,activeMission.goal[1]-S.y):0;
+const equipped=id=>expeditionMode&&profile?.equipped.includes(id);
+const gameMass=()=>M+(expeditionMode&&activeMission?activeMission.mass+EW.equipment.filter(e=>equipped(e.id)).reduce((n,e)=>n+e.mass,0):0);
+
 
 const ZOOM_MIN=.52,ZOOM_MAX=1.35;
 const prefs={steering:'arrows',throttle:'slider',graphics:'auto',zoom:1};
@@ -24,11 +31,12 @@ try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['a
 const viewPointers=new Map();let pinchDistance=0,pinchLocked=false;
 const input={gas:0,wheel:0,gasPointer:null,wheelPointer:null,wheelPrevAngle:0,wheelRotation:0};
 const holdPointers=new Map();
-const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
+const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,cargoIntegrity:1,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
 let width=1,height=1,dpr=1,cameraAngle=-2.06,cameraElevation=.56,orbitAzimuth=-2.06,orbitElevation=.56,orbitPointer=null,orbitLastX=0,orbitLastY=0,orbitStartX=0,orbitStartY=0,orbitMoved=false,cameraLead=1.15,cameraZoom=prefs.zoom,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
 const g=(x,c,w)=>Math.exp(-(((x-c)/w)**2)), sm=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 function band(x,a,b,c,d){return sm(a,b,x)*(1-sm(c,d,x))}
 function mudness(x,y){
+ if(expeditionMode)return activeRegion.mudness(x,y);
  if(x<=22||x>=35)return 0;
  const zone=band(x,22,25,32,35), center=-course.mudSide*.73+course.offset;
  // The firmer bank is gradual, not an invisible wall or an assigned lane.
@@ -39,6 +47,7 @@ function mudness(x,y){
 const bendCenter=x=>course.mudSide*2.35*(1-2*sm(68.0,83.0,x));
 const bendRim=(x,y)=>Math.abs(y-bendCenter(x));
 function terrain(x,y){
+ if(expeditionMode)return activeRegion.terrain(x,y);
  let h=.035*Math.sin(x*.63)*Math.sin(y*1.31);
  // Split stone garden: a central high-centering rock and staggered rocks at the sides.
  h+=.25*band(x,6,9,19,22);
@@ -73,11 +82,11 @@ function terrain(x,y){
  h+=.52*sm(3.9,5.4,Math.abs(y))*band(x,6,9,64,67)+.18*sm(4.5,6.1,Math.abs(y))+.15*Math.sin(x*.34+y*.8)*sm(4.5,6.4,Math.abs(y));
  return h;
 }
-function surface(x,y){if((x<6||x>=86.6)&&Math.abs(y)<ROAD_HALF)return 'road';
+function surface(x,y){if(expeditionMode)return activeRegion.surface(x,y);if((x<6||x>=86.6)&&Math.abs(y)<ROAD_HALF)return 'road';
  if(x>=65&&x<86.6)return bendRim(x,y)<1.9?'slab':'rock';
  if(mudness(x,y)>.19)return 'mud';if(x>=6&&x<22||x>=48&&x<65)return 'rock';return 'dirt'}
 const flotation=()=>clamp((2.2-S.pressure)/1.15,0,1);
-function mu(x,y){const t=surface(x,y),m=mudness(x,y),f=flotation();return (t==='mud'?mix(.61,.26,m)*(1+.46*f):t==='rock'?.78*(1+.11*f):t==='slab'?.90*(1-.08*f):t==='road'?.92*(1-.12*f):.65*(1+.10*f))*(1-.32*S.damage.tires)}
+function mu(x,y){const t=surface(x,y),m=mudness(x,y),f=flotation(),tire=equipped('mudtires')?(t==='mud'?1.29:t==='grass'?1.10:t==='road'||t==='slab'?.90:1.04):1;return (t==='mud'?mix(.61,.26,m)*(1+.46*f):t==='rock'?.78*(1+.11*f):t==='slab'?.90*(1-.08*f):t==='road'?.92*(1-.12*f):.65*(1+.10*f))*(1-.32*S.damage.tires)*tire}
 const rutKey=(x,y)=>Math.round(x/.55)+':'+Math.round(y/.55);
 function rutDepth(x,y){return mudRuts.get(rutKey(x,y))||0}
 function rutSink(x,y,a=0){
@@ -96,15 +105,16 @@ function rutSink(x,y,a=0){
 const firmness=t=>t==='road'?1:t==='slab'?.96:t==='rock'?.48:t==='dirt'?.25:.035;
 function coordinates(px,py){const c=Math.cos(S.yaw),s=Math.sin(S.yaw);return [S.x+c*px-s*py,S.y+s*px+c*py]}
 function sampleWheels(){
+ const mass=gameMass(),lift=equipped('lift')?.08:0,cg=CG+lift+(expeditionMode&&activeMission?activeMission.mass/mass*.25:0);
  const ws=wheelPos.map(([a,b])=>{const [x,y]=coordinates(a,b),sink=rutSink(x,y,a);return {a,b,x,y,sink,firm:firmness(surface(x,y)),h:terrain(x,y)-sink,mu:mu(x,y)*clamp(1-sink*1.1,.48,1)}});
  const f=(ws[0].h+ws[1].h)/2,r=(ws[2].h+ws[3].h)/2,l=(ws[0].h+ws[2].h)/2,rr=(ws[1].h+ws[3].h)/2;
- const mid=(f+r)/2,p=Math.atan2(f-r,WB),roll=Math.atan2(rr-l,TRACK),travel=S.sway?.39:.22;
+ const mid=(f+r)/2,p=Math.atan2(f-r,WB),roll=Math.atan2(rr-l,TRACK),travel=(S.sway?.39:.22)+(lift?.055:0);
  // The belly has finite clearance; probe the entire skid plate and both bumpers.
  // A rock supporting the belly takes normal force off the tires.
  let clearance=2,contactGrade=0,contactKind='body';
  for(const a of [-2.30,-1.05,-.52,0,.52,1.05,2.26])for(const b of [-.68,0,.68]){
    const [x,y]=coordinates(a,b),base=mid+a*Math.tan(p)+b*Math.tan(roll);
-   const free=base+(Math.abs(a)>2?.59:.41)-terrain(x,y);
+   const free=base+(Math.abs(a)>2?.59:.41)+lift-terrain(x,y);
    if(free<clearance){
      clearance=free;contactKind=Math.abs(a)>2?'bumper':'body';
      const c=Math.cos(S.yaw),sn=Math.sin(S.yaw);
@@ -117,26 +127,26 @@ function sampleWheels(){
  // The disconnected anti-roll bar permits more articulation but allows the
  // sprung body and its center of mass to lean farther toward the downhill wheels.
  const rollBias=clamp(Math.atan2(S.lateral,G)*(S.sway?.95:.23)+roll*(S.sway?.31:.045),-.39,.39);
- const moment=CG*(Math.tan(roll)+S.lateral/G)+CG*.9*Math.sin(rollBias);
+ const moment=cg*(Math.tan(roll)+S.lateral/G)+cg*.9*Math.sin(rollBias);
  const risk=Math.abs(moment)/(TRACK/2);
  const lateralTransfer=clamp(moment/(TRACK/2),-.97,.97);
  let total=0;
  for(const w of ws){const plane=mid+w.a*Math.tan(p)+w.b*Math.tan(roll);const def=w.h-plane;w.air=def< -travel;w.load=w.air?0:Math.max(.025,(1+def/(travel*.78))*(1-Math.sign(w.b)*lateralTransfer)*(w.a>0?1.06:.94));w.centerZ=Math.max(w.h+R,plane-travel+R);w.def=def;total+=w.load}
- const normal=M*G*Math.max(.15,Math.cos(p)*Math.cos(roll))*(1-support);
- for(const w of ws){w.N=normal*w.load/Math.max(.01,total);w.capacity=w.N*w.mu;w.radius=R*(1-.013*w.N/(M*G/4)+(w.b<0?.0006:-.0006));w.slip=0}
- return {ws,p,roll,rollBias,risk,z:mid+JL.bodyDatum+depth*.64,clearance,support,contactGrade,contactKind};
+ const normal=mass*G*Math.max(.15,Math.cos(p)*Math.cos(roll))*(1-support);
+ for(const w of ws){w.N=normal*w.load/Math.max(.01,total);w.capacity=w.N*w.mu;w.radius=R*(1-.013*w.N/(mass*G/4)+(w.b<0?.0006:-.0006));w.slip=0}
+ return {ws,p,roll,rollBias,risk,z:mid+JL.bodyDatum+lift+depth*.64,clearance,support,contactGrade,contactKind};
 }
 function reset(newRoute=false){
  releaseControls();
  if(newRoute){routeSeed++;course=makeCourse(routeSeed);terrainCache.clear()}
  mudRuts.clear();
- Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
+ Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,cargoIntegrity:1,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
  camX=S.x;camY=0;camZ=0;cameraAngle=S.yaw+(S.view===3?orbitAzimuth:S.view===1?Math.PI:S.view===2?-Math.PI/2:-2.06);S.wheels=sampleWheels().ws;$('finish').hidden=true;$('recover').hidden=true;updateUI();notice(newRoute?'Neue Route · verändertes Gelände':'Route neu gestartet');
 }
 function recover(){
  // Recovery is a costly return to previously passed, safe terrain; never forward.
  if(!S.tipped&&!S.stuck)return;
- releaseControls();S.recoveries++;S.bodyDamage=clamp(S.bodyDamage+.035,0,1);
+ releaseControls();S.recoveries++;S.bodyDamage=clamp(S.bodyDamage+.035,0,1);if(expeditionMode&&activeMission)S.cargoIntegrity=Math.max(0,S.cargoIntegrity-.025*activeMission.fragility);
  S.x=S.checkpoint;
  S.y=S.checkpointY||0;S.yaw=S.checkpointYaw||0;S.velocity=0;S.lateralV=0;S.lateral=0;S.steer=0;S.wheelAngle=0;S.actualSteer=0;S.turnLoss=0;S.scrub=0;
  S.direction=1;S.pendingDrive=null;S.pendingDirection=null;S.bite=0;S.tipRisk=0;S.tipTime=0;S.tipped=false;S.stuck=false;S.stuckTime=0;S.contact=0;S.sink=0;S.wheelSpin=[0,0,0,0];
@@ -179,7 +189,7 @@ function step(dt){
   else if(!keys.brake){S.pendingDirection=null;notice('Richtungswechsel abgebrochen. Bremse weiter halten.')}
  }
  if(S.pendingDrive&&Math.abs(S.velocity)<=2.0){const next=S.pendingDrive;applyDrive(next);notice(next+' eingelegt.')}
- const oldX=S.x,oldY=S.y,wdata=sampleWheels(),ws=wdata.ws,ground=surface(S.x,S.y);
+ const mass=gameMass(),oldX=S.x,oldY=S.y,priorPitch=S.pitch,priorRoll=S.roll,wdata=sampleWheels(),ws=wdata.ws,ground=surface(S.x,S.y);
  const speed=Math.abs(S.velocity),braking=keys.brake;
  const weightedFirm=(i,j)=>{const a=ws[i],b=ws[j];return (a.firm*a.N+b.firm*b.N)/Math.max(1,a.N+b.N)};
  const frontHard=weightedFirm(0,1),rearHard=weightedFirm(2,3),hard=(frontHard+rearHard)/2;
@@ -228,6 +238,7 @@ function step(dt){
  S.pitch=mix(S.pitch,wdata.p,clamp(dt*7,0,1));S.roll=mix(S.roll,wdata.roll+wdata.rollBias,clamp(dt*7,0,1));S.z=mix(S.z,wdata.z,clamp(dt*10,0,1));
  S.tipTime=clamp(S.tipTime+(S.tipRisk>1.015?dt:-dt*2),0,1);
  if(S.tipTime>.31){
+  if(expeditionMode)S.cargoIntegrity=Math.max(0,S.cargoIntegrity-.30*(activeMission?.fragility||1));
   S.tipped=true;S.bodyDamage=clamp(S.bodyDamage+.25,0,1);S.velocity=0;S.lateralV=0;S.roll=Math.sign(S.roll||1)*1.32;S.z=wdata.z+.25;releaseControls();notice('Umgekippt – Fahrzeug muss geborgen werden.');return;
  }
  let axle=(i,locked)=>locked?ws[i].capacity+ws[i+1].capacity:2*Math.min(ws[i].capacity,ws[i+1].capacity);
@@ -237,19 +248,19 @@ function step(dt){
  const requestedSlip=torqueForce>800?clamp((torqueForce-cap)/torqueForce,0,1):0;
  // Spinning tires shear the soft ground, reducing usable thrust and digging in.
  const force=Math.min(torqueForce,cap)*(1-mud*.95*sm(.14,.66,requestedSlip))*(1-.24*S.scrub);
- const contactDrag=M*G*wdata.support*.69;
- const basicResistance=(ground==='mud'?.028+.052*mud+sink*.73:(ground==='road'||ground==='slab')?.018+.012*flotation():.032)*M*G+contactDrag;
- const scrubForce=M*G*(.37*mismatch+.13*(Math.abs(S.wind.center)+.5*Math.abs(S.wind.rear)+.5*Math.abs(S.wind.front))*hard+.23*scrub);
- const resistance=basicResistance+scrubForce;
+ const contactDrag=mass*G*wdata.support*.69;
+ const basicResistance=(ground==='mud'?.028+.052*mud+sink*.73:(ground==='road'||ground==='slab')?.018+.012*flotation():.032)*mass*G+contactDrag;
+ const scrubForce=mass*G*(.37*mismatch+.13*(Math.abs(S.wind.center)+.5*Math.abs(S.wind.rear)+.5*Math.abs(S.wind.front))*hard+.23*scrub);
+ const resistance=basicResistance+scrubForce+(equipped('mudtires')?.004*mass*G:0);
  // Engine drag is stronger in low range, but releasing the accelerator neither
  // engages the service brakes nor freezes the car on a slope.
  const engineBrake=(1-S.gas)*(S.drive==='4L'?850:240)*clamp(speed/.8,0,1);
- const grade=M*G*Math.sin(wdata.p)+M*G*wdata.support*.32*wdata.contactGrade;
+ const grade=mass*G*Math.sin(wdata.p)+mass*G*wdata.support*.32*wdata.contactGrade;
  const net=S.direction*force-grade;
  let a;
- if(speed>.035)a=(net-Math.sign(S.velocity)*(resistance+engineBrake)-S.velocity*(S.drive==='4L'?420:205))/M;
+ if(speed>.035)a=(net-Math.sign(S.velocity)*(resistance+engineBrake)-S.velocity*(S.drive==='4L'?420:205))/mass;
  else if(Math.abs(net)<=resistance){a=0;S.velocity=0}
- else a=(net-Math.sign(net)*resistance)/M;
+ else a=(net-Math.sign(net)*resistance)/mass;
  if(braking){
   // Separate, strong service brake; can hold the stopped vehicle on a slope.
   S.velocity*=Math.exp(-dt*13);if(Math.abs(S.velocity)<.09)S.velocity=0;
@@ -262,15 +273,20 @@ function step(dt){
   S.velocity=next;
  }
  // Cross-slope sliding when the remaining lateral friction cannot hold the vehicle.
- const lateralGrip=ws.reduce((a,w)=>a+w.capacity,0)/M*Math.sqrt(Math.max(.12,1-(force/Math.max(1,cap))**2));
+ const lateralGrip=ws.reduce((a,w)=>a+w.capacity,0)/mass*Math.sqrt(Math.max(.12,1-(force/Math.max(1,cap))**2));
  const sideDemand=-G*Math.sin(wdata.roll)-S.lateral;
  const slideAccel=Math.sign(sideDemand)*Math.max(0,Math.abs(sideDemand)-lateralGrip);
  S.lateralV=clamp((S.lateralV+slideAccel*dt)*Math.exp(-dt*(braking?4:1.5)),-1.8,1.8);
  S.yaw+=S.velocity/WB*Math.tan(S.actualSteer)*dt;
  S.x+=(Math.cos(S.yaw)*S.velocity-Math.sin(S.yaw)*S.lateralV)*dt;S.y+=(Math.sin(S.yaw)*S.velocity+Math.cos(S.yaw)*S.lateralV)*dt;
- if(Math.abs(S.y)>ROAD_HALF){S.y=clamp(S.y,-ROAD_HALF,ROAD_HALF);S.velocity*=.70;S.lateralV=0}
- if(S.x<-.5){S.x=-.5;S.velocity=0}
- if(S.x>FINISH+4){S.x=FINISH+4;S.velocity=0}
+ if(expeditionMode){
+  const px=clamp(S.x,1,EW.SIZE-1),py=clamp(S.y,1,EW.SIZE-1);
+  if(px!==S.x||py!==S.y){S.x=px;S.y=py;S.velocity=0;S.lateralV=0}
+ }else{
+  if(Math.abs(S.y)>ROAD_HALF){S.y=clamp(S.y,-ROAD_HALF,ROAD_HALF);S.velocity*=.70;S.lateralV=0}
+  if(S.x<-.5){S.x=-.5;S.velocity=0}
+  if(S.x>FINISH+4){S.x=FINISH+4;S.velocity=0}
+ }
  const travelled=Math.hypot(S.x-oldX,S.y-oldY);
  // Separate, accumulated component damage; thresholds are deliberately game-scaled.
  // The component loses torque capacity as it wears, and can fail if repeatedly abused.
@@ -286,7 +302,12 @@ function step(dt){
    }
  }
  S.damage.tires=clamp(S.damage.tires+travelled*hard*(mismatch*.020+Math.max(0,S.bind-.18)*.015+scrub*.018+((ground==='road'||ground==='slab')?flotation()*.0025:0)),0,1);
- S.bodyDamage=clamp(S.bodyDamage+travelled*wdata.support*(.014+.025*speed)+dt*wdata.support*S.gas*.002,0,1);
+ S.bodyDamage=clamp(S.bodyDamage+(travelled*wdata.support*(.014+.025*speed)+dt*wdata.support*S.gas*.002)*(equipped('skidplate')?.48:1),0,1);
+ if(expeditionMode&&activeMission){
+  const shock=Math.max(0,Math.abs(wdata.p-priorPitch)+Math.abs(wdata.roll-priorRoll)-.055);
+  const loss=travelled*(.006*wdata.support*(1+speed)+.003*shock*Math.max(0,speed-1.6)+.002*Math.max(0,wdata.risk-.52));
+  S.cargoIntegrity=clamp(S.cargoIntegrity-loss*activeMission.fragility,0,1)
+ }
  S.wear=Math.max(S.damage.center,S.damage.front,S.damage.rear);
  S.rpm=Math.round(700+(S.drive==='4L'?4:1)*260*Math.abs(S.velocity)+S.gas*500);
 
@@ -316,13 +337,15 @@ function step(dt){
  else if(speed>.40)S.stuckTime=Math.max(0,S.stuckTime-dt*3);
  S.stuck=S.stuckTime>2;
  // Save only genuinely stable, previously reached terrain, not a bypass behind an obstacle.
- if(S.x>S.checkpoint+2.5&&S.yaw>-1&&S.yaw<1&&wdata.clearance>.31&&sink<.045&&S.tipRisk<.22&&Math.abs(wdata.p)<.12&&ws.every(w=>!w.air)&&speed<3){
+ if((expeditionMode?Math.hypot(S.x-S.checkpoint,S.y-S.checkpointY)>7:S.x>S.checkpoint+2.5&&S.yaw>-1&&S.yaw<1)&&wdata.clearance>.31&&sink<.045&&S.tipRisk<.22&&Math.abs(wdata.p)<.12&&ws.every(w=>!w.air)&&speed<3){
     S.checkpoint=S.x;S.checkpointY=S.y;S.checkpointYaw=S.yaw;
  }
- if(S.x>=FINISH&&!S.finish){
+ if(expeditionMode){if(activeMission&&missionDistance()<=5&&Math.abs(S.velocity)<.4&&S.started)completeExpedition();}
+ else if(S.x>=FINISH&&!S.finish){
   S.finish=true;paused=true;releaseControls();let best=null;
   const condition=Math.round((1-Math.max(S.wear,S.bodyDamage,S.damage.tires))*100);
   try{const id='rubiconBest021-'+routeSeed;best=Number(localStorage.getItem(id))||null;if(!S.recoveries&&(!best||S.elapsed<best))localStorage.setItem(id,S.elapsed)}catch(e){}
+  $('again').hidden=false;
   $('result').textContent='Route '+routeSeed+' · '+Math.round(S.elapsed)+' s · Zustand '+condition+'% · Bergungen '+S.recoveries+(best?' · Bestzeit ohne Bergung '+Math.round(best)+' s':'');
   $('finish-title').textContent=S.recoveries?'Route bewältigt.':'Route selbst bezwungen.';
   $('finish').hidden=false
@@ -347,7 +370,7 @@ function cylinder(center,length,radius,axis,color,wheel=false,steer=0,rotation=0
  poly(a,color,false);poly(b,color,false);
  if(wheel){for(const side of [-1,1]){const cy=side*(length/2+.006);const ring=(r,off=0)=>Array.from({length:n},(_,i)=>tr([r*Math.cos(i*2*Math.PI/n),cy+side*off,r*Math.sin(i*2*Math.PI/n)]));poly(ring(JL.rimDiameter/2+.004),'#929c9b',true);poly(ring(JL.rimDiameter/2-.022,.01),'#303d3f',false);for(let i=0;i<6;i++){let t=i*Math.PI/3+rotation; const pts=[[.06,t-.11],[JL.rimDiameter/2-.012,t-.08],[JL.rimDiameter/2-.012,t+.08],[.06,t+.11]].map(([r,v])=>tr([r*Math.cos(v),cy+side*.014,r*Math.sin(v)]));poly(pts,'#c7cecb',false)} poly(ring(radius*.19,.02),'#a0a9a8',true)}}
 }
-const terrainColors={dirt:'#c09f72',rock:'#aaa69c',mud:'#68503c',road:'#747f80',slab:'#9aaca9'};
+const terrainColors={grass:'#7e9263',dirt:'#c09f72',rock:'#aaa69c',mud:'#68503c',road:'#747f80',slab:'#9aaca9'};
 const terrainCache=new Map(),terrainStep=.55,terrainLight=norm([-.85,-.54,1.05]);
 /* Static heightfield: cache the geometry and directional lighting. This avoids
    thousands of fresh height samples and temporary vectors on every mobile frame. */
@@ -355,17 +378,17 @@ function makeTerrainFace(verts,type,cx,cy){
  let n=norm(cross(sub(verts[1],verts[0]),sub(verts[2],verts[0])));if(n[2]<0)n=n.map(v=>-v);
  const z=verts.reduce((sum,v)=>sum+v[2],0)/3,lo=Math.min(...verts.map(v=>v[2])),hi=Math.max(...verts.map(v=>v[2]));
  let base=terrainColors[type],lighting=.48+.73*Math.max(0,dot(n,terrainLight));
- if(Math.abs(cy)>ROAD_HALF+.15){base='#84967a';lighting=.72+.35*Math.max(0,dot(n,terrainLight))}
+ if(!expeditionMode&&Math.abs(cy)>ROAD_HALF+.15){base='#84967a';lighting=.72+.35*Math.max(0,dot(n,terrainLight))}
  else if(type==='slab'){base='#a4b4af';lighting=.74+.32*Math.max(0,dot(n,terrainLight))}
  else if(type==='rock'){base=n[2]<.76?'#938d83':z>.75?'#d0c4ae':'#b7b1a2';lighting*=.95+clamp(z,0,2)*.08}
  else if(type==='mud'){base=z<-.33?'#3e4a42':z<-.17?'#514137':'#8c7053';lighting=.66+.47*Math.max(0,dot(n,terrainLight))}
  else if(type==='road'){lighting=.86+.19*Math.max(0,dot(n,terrainLight))}
- else if(cx>32&&cx<38){base='#ae8e62'}
+ else if(!expeditionMode&&cx>32&&cx<38){base='#ae8e62'}
  const noise=(Math.sin(cx*10.31+cy*9.53)+Math.sin(cx*4.5-cy*8.1))*.028;
  const lines=[];
  // Contour lines correspond exactly to heightfield intersections, only on
  // sloping obstacle surfaces (no visual bumps with different collision physics).
- if(type!=='road'&&Math.abs(cy)<ROAD_HALF+.15&&hi-lo>.07){
+ if(type!=='road'&&(!expeditionMode||type==='rock')&&(expeditionMode||Math.abs(cy)<ROAD_HALF+.15)&&hi-lo>.07){
   const spacing=.18;
   for(let level=Math.ceil((lo+1e-5)/spacing)*spacing;level<hi-1e-5;level+=spacing){
    const points=[];
@@ -385,6 +408,16 @@ function emitTerrain(f){
  faces.push({p,depth:(p[0][2]+p[1][2]+p[2][2])/3,c:f.color,stroke:false,lines:f.lines.map(line=>line.map(project)),contourColor:f.contourColor});
 }
 function terrainMesh(){
+ if(expeditionMode){
+  // Four-wheel contact terrain is rendered on a square, camera-local grid.
+  // Cache is bounded as the Jeep travels across the region.
+  const d=terrainStep,reach=clamp(Math.max(width,height)/Math.max(1,cam.scale)*.76,9,24),x0=Math.floor((cam.target[0]-reach)/d),x1=Math.ceil((cam.target[0]+reach)/d),y0=Math.floor((cam.target[1]-reach)/d),y1=Math.ceil((cam.target[1]+reach)/d);
+  if(terrainCache.size>35000)terrainCache.clear();
+  for(let ix=x0;ix<x1;ix++)for(let iy=y0;iy<y1;iy++)for(const f of tile(ix,iy))emitTerrain(f);
+  for(const q of guide){const p=q.points.map(project);if(p.every(v=>v[0]<-15)||p.every(v=>v[0]>width+15)||p.every(v=>v[1]<-15)||p.every(v=>v[1]>height+15))continue;
+    faces.push({p,depth:p.reduce((n,v)=>n+v[2],0)/p.length,c:q.color==='#e5af69'?'rgba(229,175,105,.65)':'rgba(239,242,190,.43)',stroke:false})}
+  return
+ }
  const d=terrainStep,extra=Math.max(0,1/cameraZoom-1),back=11+extra*18,ahead=21+extra*15;
  const x0=S.x-back,x1=S.x+ahead;
  // Keep the drivable course at its original resolution, but extend the
@@ -490,7 +523,7 @@ function tryGPU(){
  if(prefs.graphics==='classic'||gpuFailed||gpuLost||typeof RubiconGL==='undefined'){fallbackGPU();return false}
  try{
    if(!gpu)gpu=RubiconGL.create(glCanvas);
-   const world={terrain,surface,mudness,finish:FINISH,seed:routeSeed,ruts:mudRuts};
+   const world={terrain,surface,mudness,finish:FINISH,seed:expeditionMode?activeRegion.seed:routeSeed,ruts:mudRuts,open:expeditionMode,guide,guideRevision};
    const result=gpu.render(world,S,cam,width,height,prefs.graphics,devicePixelRatio||1);
    glCanvas.hidden=false;canvas.style.visibility='hidden';
    graphicsStatus='WebGL · '+result.ratio.toFixed(1)+'× · '+result.fps+' FPS';return true
@@ -548,7 +581,7 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
  const toWorld=(long,lat)=>[S.x+Math.cos(S.yaw)*long-Math.sin(S.yaw)*lat,S.y+Math.sin(S.yaw)*long+Math.cos(S.yaw)*lat];
  for(let l=-1;l<11;l+=.45)for(let a=-9;a<9;a+=.45){let [x,y]=toWorld(l,a);let h=terrain(x,y);let typ=surface(x,y);const slope=Math.hypot((terrain(x+.24,y)-terrain(x-.24,y))/.48,(terrain(x,y+.24)-terrain(x,y-.24))/.48);const rel=h-terrain(x-.9,y);
    const m=mudness(x,y);const base=typ==='mud'?(m>.72?'#493529':m>.45?'#795238':'#a0855a'):typ==='rock'?(slope>.65?'#796658':'#c3b9a2'):typ==='slab'?'#a1b6b2':typ==='road'?'#747f80':'#be9c69';
-   c.fillStyle=shade(base,clamp(.85+.26*rel+.25*h,.65,1.35));if(Math.abs(y)>ROAD_HALF)c.fillStyle='#657662';if(rutDepth(x,y)>.10)c.fillStyle='#42342e';
+   c.fillStyle=shade(base,clamp(.85+.26*rel+.25*h,.65,1.35));if(!expeditionMode&&Math.abs(y)>ROAD_HALF)c.fillStyle='#657662';else if(expeditionMode&&typ==='grass')c.fillStyle='#657662';if(rutDepth(x,y)>.10)c.fillStyle='#42342e';
    c.fillRect(cx-(a+.45)*scale,cy-l*scale,6.4,6.4)}
  // Predicted left and right tire lines follow the actual steering curvature.
  c.strokeStyle=S.turnLoss>.35?'#f0b970':'#e7e8d2';c.lineWidth=1.8;c.setLineDash([6,4]);
@@ -584,10 +617,15 @@ function updateUI(){
  $('pressure-slider').value=String(S.pressure);$('pressure-slider').disabled=Math.abs(S.velocity)>.25;
  $('graphics-status').textContent=graphicsStatus;
  $('pressure-note').textContent=Math.abs(S.velocity)>.25?'Zum Einstellen erst anhalten.':'Weniger Druck: mehr Traktion im Schlamm, mehr Verschleiß auf Hartboden. (Spielmodell)';
- $('route-number').textContent='ROUTE '+routeSeed;
+ $('route-number').textContent=expeditionMode?activeRegion.name.toUpperCase():'TRAINING '+routeSeed;
  $('recover').hidden=!S.stuck&&!S.tipped;
  $('traction-key').hidden=S.monitor!=='grip';
- $('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%';const gearLabel=S.direction===1?'D':'R';$('reverse').textContent=S.pendingDirection!==null?gearLabel+'→'+(S.pendingDirection===1?'D':'R'):gearLabel;$('reverse').classList.toggle('pending',S.pendingDirection!==null);
+ if(expeditionMode&&activeMission){
+  const d=missionDistance(),initial=Math.max(1,Math.hypot(activeMission.goal[0]-activeRegion.start[0],activeMission.goal[1]-activeRegion.start[1]));
+  $('distance').textContent=Math.round(d)+' m · Fracht '+Math.round(S.cargoIntegrity*100)+'%';
+  $('progress').style.width=clamp((1-d/initial)*100,0,100)+'%';
+ }else{$('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%'}
+ const gearLabel=S.direction===1?'D':'R';$('reverse').textContent=S.pendingDirection!==null?gearLabel+'→'+(S.pendingDirection===1?'D':'R'):gearLabel;$('reverse').classList.toggle('pending',S.pendingDirection!==null);
  document.querySelectorAll('[data-drive]').forEach(b=>{b.classList.toggle('selected',b.dataset.drive===S.drive);b.classList.toggle('pending',b.dataset.drive===S.pendingDrive);b.disabled=S.failed.center&&b.dataset.drive!=='2H'});
  $('drive-info').textContent=S.turnLoss>.30?'Lenkwirkung '+Math.round((1-S.turnLoss)*100)+'%':S.drive==='2H'?'Hinterrad':S.drive==='4H'?'Allrad':'Untersetzung';
  $('drive-info').classList.toggle('steer-loss',S.turnLoss>.30);
@@ -595,7 +633,7 @@ function updateUI(){
  for(const [id,key] of [['rear','rear'],['front','front'],['sway','sway']]){$(id).classList.toggle('selected',S[key]);$(id).querySelector('span').textContent=S[key]?'●':'○';$(id).setAttribute('aria-pressed',String(S[key]))}
  $('front').disabled=!S.rear||S.drive!=='4L'||S.failed.front;$('rear').disabled=S.drive!=='4L'||S.failed.rear;$('sway').disabled=S.drive==='2H';
  const x=S.x;const stage=zones.filter(z=>x>=z.x).at(-1)||zones[0];
- $('stage').textContent=stage.name;
+ $('stage').textContent=expeditionMode?(activeMission?.goalName||activeRegion.name):stage.name;
  const air=S.wheels.some(v=>v.air),slip=S.wheels.some(v=>v.slip>.3),firm=['road','slab'].includes(surface(x,S.y));
  const fLoad=S.wheels.slice(0,2).map(w=>w.N),rLoad=S.wheels.slice(2).map(w=>w.N);
  const unequal=a=>a.length===2&&Math.min(...a)<.40*Math.max(...a);
@@ -615,6 +653,7 @@ function updateUI(){
  air&&!S.sway&&S.drive!=='2H'?'Rad frei: Stabi trennen für mehr Verschränkung.':
  slip&&surface(x,S.y)==='mud'?'Schlupf – dosieren, nicht eingraben.':
  firm&&S.drive!=='2H'?'Fester Boden: 2H, Sperren aus, Stabi verbinden.':
+ expeditionMode?(missionDistance()<5?'Im Zielbereich anhalten, um die Fracht abzuliefern.':activeMission?.deadline?'Restzeit '+Math.max(0,Math.ceil(activeMission.deadline-S.elapsed))+' s · '+Math.round(missionDistance())+' m Luftlinie.':'Ziel '+Math.round(missionDistance())+' m · Karte antippen, um deine Route zu ändern.'):
  x<6?'Felsgarten voraus: wähle deine Linie in der Routensicht.':
  x<22?'Zwischen den Felsen: Radspuren und Bodenfreiheit prüfen.':
  x<35?'Tiefe Schlammsenke: wähle festeren Boden oder dosiere den Schwung.':
@@ -700,8 +739,8 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])wheelCtrl.
 const km={w:'gas',ArrowUp:'gas',s:'brake',ArrowDown:'brake',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};
 document.addEventListener('keydown',e=>{if(km[e.key]&&!paused){e.preventDefault();setHold(km[e.key],true)}});
 document.addEventListener('keyup',e=>{if(km[e.key]){setHold(km[e.key],false);if(km[e.key]==='gas'&&input.gasPointer===null)S.gas=0}});
-window.addEventListener('blur',releaseControls);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseControls()});
+window.addEventListener('blur',()=>{releaseControls();saveExpedition()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseControls();saveExpedition()}});
 function syncPrefs(){
  $('arrow-control').hidden=prefs.steering!=='arrows';$('wheel-control').hidden=prefs.steering!=='wheel';$('gas-slider').hidden=prefs.throttle!=='slider';$('gas-button').hidden=prefs.throttle!=='button';
  document.querySelectorAll('[data-pref]').forEach(b=>{const selected=prefs[b.dataset.pref]===b.dataset.value;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected))});
@@ -784,7 +823,7 @@ function panelToggle(button,panel,label){
 bindTap($('monitor-open'),()=>panelToggle($('monitor-open'),$('monitor-panel'),'Offroad'));
 bindTap($('status-toggle'),()=>panelToggle($('status-toggle'),$('telemetry-panel')));
 bindTap($('monitor-toggle'),()=>{S.monitor=S.monitor==='grip'?'route':S.monitor==='route'?'profile':'grip';$('monitor-toggle').textContent=S.monitor==='grip'?'Route':S.monitor==='route'?'Profil':'Traktion';monitor()});
-$('reset').onclick=()=>{reset();physicsFault=false;paused=false;nextRetry=0;resize(true);resumeLoop()};$('again').onclick=()=>{reset();physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('settings-new-route').onclick=$('new-route').onclick=()=>{$('settings-dialog').hidden=true;reset(true);physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('recover').onclick=()=>recover();
+$('reset').onclick=()=>{if(EW){openExpeditionBoard();return}reset();physicsFault=false;paused=false;nextRetry=0;resize(true);resumeLoop()};$('again').onclick=()=>{if(EW&&expeditionMode){$('finish').hidden=true;openExpeditionBoard();return}reset();physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('settings-new-route').onclick=$('new-route').onclick=()=>{$('settings-dialog').hidden=true;if(EW){$('finish').hidden=true;openExpeditionBoard();return}reset(true);physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('recover').onclick=()=>recover();
 $('help').onclick=()=>{paused=true;releaseControls();$('dialog').hidden=false};$('close').onclick=$('start').onclick=()=>{$('dialog').hidden=true;paused=false;try{localStorage.setItem('rubiconHelpSeen','yes')}catch(e){}};
 let rafId=0,lastCallback=performance.now(),renderFailures=0,nextRetry=0,contextLost=false,physicsFault=false;
 /* Independent, resilient simulation and graphics. Schedule the successor first,
@@ -818,6 +857,7 @@ function frame(t){
   renderFailures++;$('render-warning').hidden=false;nextRetry=t+Math.min(1800,300*renderFailures);
   try{if(!contextLost)resize(true);fallbackRender()}catch(err){}
  }
+ if(expeditionMode&&activeMission&&!S.finish&&t-lastSave>2500){lastSave=t;saveExpedition()}
  if(t-uiLast>85){try{updateUI()}catch(e){console.warn('HUD recovery',e)}uiLast=t}
 }
 canvas.addEventListener('contextlost',e=>{e.preventDefault();contextLost=true;$('render-warning').hidden=false;releaseControls()});
@@ -836,7 +876,128 @@ async function checkUpdate(manual=false){
  try{let res=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});if(!res.ok)throw Error('version');let data=await res.json();if(data.version&&data.version!==VERSION){setUpdate(data.version)}if(registration){await registration.update();if(registration.waiting){waiting=registration.waiting;setUpdate(remoteVersion||'neu')}}if(manual&&!remoteVersion&&!waiting)notice('Du hast die aktuelle Version '+VERSION+'.')}catch(e){if(manual)notice('Keine Verbindung zum Update-Server.')}
 }
 if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(wire).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(isReloading)location.reload()})}
-updateBtn.onclick=async()=>{if(!remoteVersion&&!waiting){await checkUpdate(true);return;}releaseControls();notice('Update wird geladen …');isReloading=true;if(waiting){waiting.postMessage('SKIP_WAITING')}else{await checkUpdate();if(registration?.waiting)registration.waiting.postMessage('SKIP_WAITING');else if(!registration){location.reload()}else{isReloading=false;notice('Neue Version wird vorbereitet. Bitte gleich erneut tippen.')}}};
+updateBtn.onclick=async()=>{if(!remoteVersion&&!waiting){await checkUpdate(true);return;}releaseControls();saveExpedition();notice('Update wird geladen …');isReloading=true;if(waiting){waiting.postMessage('SKIP_WAITING')}else{await checkUpdate();if(registration?.waiting)registration.waiting.postMessage('SKIP_WAITING');else if(!registration){location.reload()}else{isReloading=false;notice('Neue Version wird vorbereitet. Bitte gleich erneut tippen.')}}};
 window.addEventListener('online',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});setInterval(checkUpdate,60000);checkUpdate();
-try{if(!localStorage.getItem('rubiconHelpSeen')){$('dialog').hidden=false;paused=true}}catch(e){}
+// Expedition board, saved mission and route planner. No server or network
+// navigation: positions are actual world coordinates in the same heightfield.
+let mapCache=null,mapCacheRegion='',pendingFinish=null;
+function saveExpedition(){
+ if(!EW||!profile||!expeditionMode||!activeMission||S.finish)return;
+ profile.health={center:S.damage.center,front:S.damage.front,rear:S.damage.rear,tires:S.damage.tires,body:S.bodyDamage};
+ profile.active={id:activeMission.id,region:activeRegion.id,position:[S.x,S.y],yaw:S.yaw,elapsed:S.elapsed,cargo:S.cargoIntegrity,travel:S.travel,recoveries:S.recoveries,start:planStart,waypoints:[...waypoints],pressure:S.pressure,tipped:S.tipped,started:S.started,drive:S.drive,rear:S.rear,front:S.front,sway:S.sway,direction:S.direction,checkpoint:[S.checkpoint,S.checkpointY],checkpointYaw:S.checkpointYaw,ruts:[...mudRuts].slice(-2000),stuckTime:S.stuckTime};
+ persistProfile()
+}
+function persistProfile(){try{localStorage.setItem('rubiconExpedition1',JSON.stringify(profile))}catch(e){if(EW)notice('Spielstand konnte nicht gespeichert werden. Speicher prüfen.')}}
+function rebuildGuide(){
+ if(!expeditionMode||!activeMission){guide=[];guideRevision++;return}
+ guide=EW.guideQuads(activeRegion,[planStart,...waypoints,activeMission.goal],activeMission.goal);guideRevision++;
+}
+function applySavedHealth(){
+ for(const k of ['center','front','rear','tires'])S.damage[k]=profile.health[k];
+ for(const k of ['center','front','rear'])S.failed[k]=S.damage[k]>=.98;
+ S.wear=Math.max(S.damage.center,S.damage.front,S.damage.rear);S.bodyDamage=profile.health.body
+}
+function startExpedition(id,resume=false){
+ const m=EW.mission(id);if(!m)return;
+ const r=EW.region(m.region);if(!EW.unlocked(r,profile.completed))return;
+ const saved=resume?profile.active:null;
+ if(profile.active&&!resume)return;
+ releaseControls();expeditionMode=true;activeRegion=r;selectedRegion=r;activeMission=m;
+ terrainCache.clear();mudRuts.clear();
+ Object.assign(S,{x:saved?.position[0]??r.start[0],y:saved?.position[1]??r.start[1],yaw:saved?.yaw??0,velocity:0,pitch:0,roll:0,gas:0,steer:0,drive:saved?.drive??'2H',rear:!!saved?.rear,front:!!saved?.front,sway:!!saved?.sway,direction:saved?.direction??1,elapsed:saved?.elapsed??0,finish:false,started:!!saved?.started,travel:saved?.travel??0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:saved?.tipped??false,stuckTime:saved?.stuckTime??0,stuck:(saved?.stuckTime??0)>2,lateralV:0,recoveries:saved?.recoveries??0,checkpoint:saved?.checkpoint?.[0]??r.start[0],checkpointY:saved?.checkpoint?.[1]??r.start[1],checkpointYaw:saved?.checkpointYaw??0,pendingDrive:null,pendingDirection:null,cargoIntegrity:saved?.cargo??1,pressure:saved?.pressure??2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
+ // A restored tipped Jeep is recoverable: its checkpoint must be safe.
+ if(saved?.ruts)for(const [key,depth] of saved.ruts)mudRuts.set(key,depth)
+ applySavedHealth();if(S.failed.center)applyDrive('2H');else if(S.drive!=='4L'){S.rear=false;S.front=false}if(S.failed.rear){S.rear=false;S.front=false}if(S.failed.front)S.front=false;const w=sampleWheels();S.wheels=w.ws;S.z=w.z;S.pitch=w.p;S.roll=S.tipped?1.32:w.roll;camX=S.x;camY=S.y;camZ=terrain(S.x,S.y);cameraAngle=S.yaw-2.06;setView(0);
+ planStart=saved?.start??[S.x,S.y];waypoints=saved?.waypoints??[];rebuildGuide();S.finish=false;physicsFault=false;nextRetry=0;
+ $('expedition-dialog').hidden=true;$('finish').hidden=true;$('map-open').hidden=false;$('map-dialog').hidden=true;
+ saveExpedition();updateUI();
+ if(resume){paused=false;notice('Gespeicherten Auftrag fortgesetzt.')}else openMap();
+}
+function completeExpedition(){
+ if(!activeMission||S.finish)return;
+ const m=activeMission,prior=profile.completed.length;S.finish=true;paused=true;releaseControls();
+ profile.health={center:S.damage.center,front:S.damage.front,rear:S.damage.rear,tires:S.damage.tires,body:S.bodyDamage};
+ const result=EW.finish(profile,m,S.cargoIntegrity,S.elapsed);persistProfile();
+ const unlocked=EW.regions.some(r=>prior<r.unlock&&profile.completed.length>=r.unlock);
+ $('finish-title').textContent=result.success?'Auftrag erfüllt.':'Auftrag nicht erfüllt.';
+ $('result').textContent=m.goalName+' · Fracht '+Math.round(S.cargoIntegrity*100)+'% · '+Math.round(S.elapsed)+' s · '+result.reward+' €'+(unlocked?' · Neue Region: Steinpass!':'')+(result.success?'':m.deadline&&S.elapsed>m.deadline?' · Zeitlimit überschritten':' · Fracht zu stark beschädigt');
+ $('new-route').textContent='Zu den Aufträgen';$('again').hidden=true;$('finish').hidden=false;
+}
+const euro=n=>Math.round(n).toLocaleString('de-DE')+' €';
+function criticalHealth(){const h=profile.health;return Math.max(h.center,h.front,h.rear)>=.98}
+function repairPrice(){const h=profile.health;return Math.ceil(h.center*1300+h.front*1000+h.rear*900+h.tires*650+h.body*900)}
+function openExpeditionBoard(){
+ if(!EW)return;
+ releaseControls();saveExpedition();paused=true;$('settings-dialog').hidden=true;$('map-dialog').hidden=true;$('finish').hidden=true;$('expedition-dialog').hidden=false;
+ if(profile.active)selectedRegion=EW.region(profile.active.region);
+ renderExpeditionBoard();
+}
+function renderExpeditionBoard(){
+ $('exp-credits').textContent=euro(profile.credits);$('exp-completed').textContent=profile.completed.length+' / '+EW.regions.reduce((n,r)=>n+r.missions.length,0)+' Aufträge';
+ const active=!!profile.active;
+ $('exp-resume').hidden=!active;$('exp-abort').hidden=!active;$('exp-training').hidden=active;
+ $('exp-resume').textContent=active?'Auftrag fortsetzen: '+EW.mission(profile.active.id).goalName:'Auftrag fortsetzen';
+ const regions=$('exp-regions');regions.replaceChildren();
+ for(const r of EW.regions){const b=document.createElement('button');const available=EW.unlocked(r,profile.completed);b.className='region-choice'+(selectedRegion.id===r.id?' selected':'');b.disabled=!available;b.textContent=r.name+(available?'':' · '+r.unlock+' Aufträge nötig');b.onclick=()=>{selectedRegion=r;renderExpeditionBoard()};regions.append(b)}
+ $('exp-region-description').textContent=selectedRegion.subtitle;
+ const list=$('exp-missions');list.replaceChildren();
+ for(const m of selectedRegion.missions){const b=document.createElement('button');b.className='exp-mission';b.disabled=active;
+  const title=document.createElement('strong');title.textContent=m.name+(profile.completed.includes(m.id)?' ✓':'');
+  const details=document.createElement('span');details.textContent=m.difficulty+' · '+m.mass+' kg · '+euro(m.reward)+(m.deadline?' · '+Math.floor(m.deadline/60)+':'+String(m.deadline%60).padStart(2,'0')+' min':'');
+  const desc=document.createElement('small');desc.textContent=m.description;b.append(title,details,desc);b.onclick=()=>startExpedition(m.id);list.append(b)
+ }
+ const price=repairPrice();$('exp-repair').disabled=active||price===0||(profile.credits<price&&!criticalHealth());$('exp-repair').textContent=price?(profile.credits<price&&criticalHealth()?'Notservice auf Rechnung · ':'Jeep reparieren · ')+euro(price):'Jeep in Ordnung';
+ $('exp-health').textContent='Zustand '+Math.round((1-Math.max(...Object.values(profile.health)))*100)+'%'+(active?' · Reparaturen zwischen Aufträgen':'');
+ const equipmentList=$('exp-equipment');equipmentList.replaceChildren();
+ for(const e of EW.equipment){const b=document.createElement('button');const owned=profile.owned.includes(e.id),on=profile.equipped.includes(e.id);
+   b.className='equipment-option'+(on?' selected':'');b.disabled=active||(!owned&&profile.credits<e.price);
+   const name=document.createElement('strong');name.textContent=e.name+' · '+(on?'Montiert':owned?'Montieren':euro(e.price));
+   const desc=document.createElement('small');desc.textContent=e.description+(on?' · Tippen zum Demontieren.':'');b.append(name,desc);
+   b.onclick=()=>{if(EW.toggleEquipment(profile,e.id)){persistProfile();renderExpeditionBoard()}};equipmentList.append(b)
+ }
+}
+function openMap(){
+ if(!expeditionMode||!activeMission||S.finish)return;
+ releaseControls();paused=true;$('map-dialog').hidden=false;$('map-title').textContent=activeRegion.name+' · '+activeMission.goalName;drawMap();saveExpedition();
+}
+function drawMap(){
+ if(!activeRegion)return;
+ const c=$('planning-map'),W=c.width,H=c.height,cc=c.getContext('2d'),size=EW.SIZE,X=x=>x/size*W,Y=y=>(size-y)/size*H;
+ if(!mapCache||mapCacheRegion!==activeRegion.id){
+  mapCache=document.createElement('canvas');mapCache.width=W;mapCache.height=H;mapCacheRegion=activeRegion.id;const g=mapCache.getContext('2d'),step=4;
+  for(let x=0;x<size;x+=step)for(let y=0;y<size;y+=step){const xx=x+step/2,yy=y+step/2,z=activeRegion.terrain(xx,yy),surf=activeRegion.surface(xx,yy);
+   const v=clamp(.83+z*.007,.76,1.3),col={road:'#858b89',dirt:'#baa77d',mud:'#745745',rock:'#b0aaa0',grass:'#81966e'}[surf]||'#81966e';
+   g.fillStyle=shade(col,v);g.fillRect(X(x),Y(y+step),step/size*W+.7,step/size*H+.7);
+   // Sparse contour transitions reveal broad slope and ridges.
+   if(Math.floor(z/6)!==Math.floor(activeRegion.terrain(xx+step,yy)/6)){g.fillStyle='rgba(28,48,29,.28)';g.fillRect(X(x),Y(y+step),1.1,step/size*H)}
+  }
+  g.lineCap='round';g.lineJoin='round';
+  for(const road of activeRegion.roads){g.strokeStyle=road.type==='road'?'#d7d9cd':'#cabe9b';g.lineWidth=Math.max(2,road.width*2/size*W);g.beginPath();road.points.forEach((v,i)=>i?g.lineTo(X(v[0]),Y(v[1])):g.moveTo(X(v[0]),Y(v[1])));g.stroke()}
+  g.font='11px system-ui';g.textAlign='left';for(const site of activeRegion.sites){g.fillStyle='#1f2c24';g.beginPath();g.arc(X(site.point[0]),Y(site.point[1]),4,0,2*Math.PI);g.fill();g.fillStyle='#18261d';g.fillText(site.name,X(site.point[0])+6,Y(site.point[1])-6)}
+ }
+ cc.drawImage(mapCache,0,0);cc.lineCap='round';cc.lineJoin='round';const points=[planStart,...waypoints,activeMission.goal];
+ cc.strokeStyle='#fcf1ac';cc.lineWidth=2.2;cc.setLineDash([6,3]);cc.beginPath();points.forEach((p,i)=>i?cc.lineTo(X(p[0]),Y(p[1])):cc.moveTo(X(p[0]),Y(p[1])));cc.stroke();cc.setLineDash([]);
+ for(let i=0;i<waypoints.length;i++){const p=waypoints[i];cc.fillStyle='#e8dfaa';cc.beginPath();cc.arc(X(p[0]),Y(p[1]),6,0,Math.PI*2);cc.fill();cc.fillStyle='#28382b';cc.font='10px system-ui';cc.textAlign='center';cc.fillText(String(i+1),X(p[0]),Y(p[1])+3)}
+ const goal=activeMission.goal;cc.strokeStyle='#ffce80';cc.lineWidth=2.5;cc.beginPath();cc.arc(X(goal[0]),Y(goal[1]),7,0,Math.PI*2);cc.stroke();
+ cc.fillStyle='#eef7e5';cc.beginPath();cc.arc(X(S.x),Y(S.y),5,0,Math.PI*2);cc.fill();cc.strokeStyle='#17291f';cc.stroke();cc.strokeStyle='#eef7e5';cc.beginPath();cc.moveTo(X(S.x),Y(S.y));cc.lineTo(X(S.x)+Math.cos(S.yaw)*12,Y(S.y)-Math.sin(S.yaw)*12);cc.stroke();
+ const risk=EW.routeRisk(activeRegion,points);$('map-info').textContent=(waypoints.length?'Plan: ':'Direktlinie: ')+Math.round(risk.length)+' m · Schlamm '+Math.round(risk.mud)+' m · Fels '+Math.round(risk.rock)+' m · Neigung bis '+Math.round(risk.grade)+'° (Schätzung)';
+ $('map-undo').disabled=!waypoints.length;
+}
+if(EW){
+ $('reset').textContent='☰';$('reset').setAttribute('aria-label','Aufträge und Regionen');$('settings-new-route').textContent='Aufträge und Regionen';$('map-open').hidden=false;
+ $('map-open').onclick=()=>{if(expeditionMode&&activeMission&&!S.finish)openMap();else openExpeditionBoard()};
+ $('map-close').onclick=$('map-drive').onclick=()=>{$('map-dialog').hidden=true;paused=false;saveExpedition()};
+ $('map-undo').onclick=()=>{waypoints.pop();rebuildGuide();drawMap();saveExpedition()};
+ $('map-clear').onclick=()=>{planStart=[S.x,S.y];waypoints=[];rebuildGuide();drawMap();saveExpedition()};
+ $('planning-map').addEventListener('pointerup',e=>{if(waypoints.length>=20){notice('Maximal 20 Wegpunkte.');return}const rect=$('planning-map').getBoundingClientRect();
+  const x=clamp((e.clientX-rect.left)/rect.width*EW.SIZE,0,EW.SIZE),y=clamp((1-(e.clientY-rect.top)/rect.height)*EW.SIZE,0,EW.SIZE);waypoints.push([x,y]);rebuildGuide();drawMap();saveExpedition()
+ });
+ $('exp-resume').onclick=()=>{if(!profile.active)return;if(expeditionMode&&activeMission?.id===profile.active.id&&!S.finish){$('expedition-dialog').hidden=true;paused=false}else startExpedition(profile.active.id,true)};
+ $('exp-abort').onclick=()=>{if(!profile.active)return;saveExpedition();profile.active=null;activeMission=null;activeRegion=null;expeditionMode=false;guide=[];guideRevision++;terrainCache.clear();persistProfile();reset();paused=true;renderExpeditionBoard()};
+ $('exp-repair').onclick=()=>{if(profile.active)return;const price=repairPrice();if(price&&(profile.credits>=price||criticalHealth())){profile.credits-=price;for(const k in profile.health)profile.health[k]=0;persistProfile();renderExpeditionBoard()}};
+ $('exp-training').onclick=()=>{if(profile.active)return;expeditionMode=false;activeMission=null;activeRegion=null;guide=[];guideRevision++;terrainCache.clear();$('expedition-dialog').hidden=true;$('map-open').hidden=false;$('new-route').textContent='Zu den Aufträgen';$('again').hidden=false;reset();paused=false;physicsFault=false};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveExpedition()});window.addEventListener('pagehide',saveExpedition);
+ if(profile.active){startExpedition(profile.active.id,true)}else openExpeditionBoard();
+}
+try{if(!EW&&!localStorage.getItem('rubiconHelpSeen')){$('dialog').hidden=false;paused=true}}catch(e){}
 $('monitor-toggle').textContent=S.monitor==='route'?'Profil':S.monitor==='grip'?'Route':'Traktion';S.wheels=sampleWheels().ws;S.z=sampleWheels().z;cameraAngle=-2.06;setView(S.view);setZoom(prefs.zoom);syncPrefs();updateUI();resumeLoop();

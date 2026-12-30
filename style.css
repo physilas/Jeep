@@ -99,3 +99,27 @@
 .zoom-controls button:disabled{opacity:.40}
 @media(max-width:600px) and (orientation:portrait){.view-toolbar{gap:5px}.zoom-controls{gap:3px}.zoom-controls button{min-width:30px;height:33px;padding:0 5px}}
 @media(max-height:500px) and (orientation:landscape){.zoom-controls button{min-width:28px;height:28px;font-size:17px}}
+
+
+/* V0.3.0 — expedition board and voluntary waypoint map, outside the driving HUD. */
+.exp-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 16px}
+.exp-summary>div{border:1px solid #53675b;background:#283831;border-radius:9px;padding:10px;display:grid;gap:4px}
+.exp-summary span{font-size:11px;color:#aabdaf}.exp-summary strong{font-size:17px;color:#e3efd9}
+.exp-regions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+.region-choice{font-size:12px;font-weight:700;min-height:40px;padding:7px}.region-choice.selected{background:#b4c89d;color:#26382d;border-color:#d3e2be}
+.exp-missions{display:grid;gap:8px;margin:11px 0 15px}
+.exp-mission{text-align:left;display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #53685b;border-radius:9px;background:#293b32}
+.exp-mission strong{font-size:14px;color:#e8efdf}.exp-mission span{font-size:11px;font-weight:700;color:#c9dda9}.exp-mission small{font-size:11px;line-height:1.4;color:#bccbbd}
+.exp-garage{border-top:1px solid #455b4d;padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:12px;color:#c0d0bf}.exp-garage button{font-size:12px;padding:8px}
+.map-panel{padding:14px 16px}.map-panel h1{font-size:22px}.map-panel .map-instructions{font-size:12px;line-height:1.35;margin:5px 0 9px}
+#planning-map{display:block;width:100%;height:auto;max-height:min(65vh,460px);aspect-ratio:1;object-fit:contain;touch-action:none;border-radius:8px;border:1px solid #75866a;background:#81966e}
+.map-legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px;font-size:11px;color:#c3d1bf}.map-legend i{width:9px;height:9px;display:inline-block;border-radius:2px;margin-right:4px}
+.map-panel #map-info{font-size:11px;font-weight:650;margin:9px 0}
+.map-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}.map-actions button{min-height:36px;font-size:11px;font-weight:650;padding:5px}
+@media(max-width:600px) and (orientation:portrait){.instrument-bar{gap:4px;padding-left:7px;padding-right:7px}.instrument-toggle{padding:4px 5px}.instrument-bar .mode{gap:4px}.instrument-bar .speed{min-width:49px}.instrument-bar .speed span{font-size:25px}#status-toggle>span{display:none}.mission-line{gap:4px}.mission-line strong{font-size:10px}.map-panel #planning-map{max-height:unset}}
+@media(max-height:500px) and (orientation:landscape){.map-panel #planning-map{width:min(100%,235px);margin:auto;max-height:unset}}
+
+.exp-equipment-title{font-size:14px;color:#c5d5bf;margin:14px 0 7px}.exp-equipment{display:grid;gap:6px;margin-bottom:10px}
+.equipment-option{display:grid;gap:3px;text-align:left;background:#293b32;border-color:#53685b;border-radius:8px;padding:8px 10px}.equipment-option strong{font-size:12px}.equipment-option small{font-size:10px;line-height:1.35;color:#becbbd}.equipment-option.selected{border-color:#b4c89d;background:#405345}
+#planning-map{width:min(100%,65vh,460px);max-height:unset;margin:0 auto}
+@media(max-width:600px) and (orientation:portrait){#planning-map{width:100%}}
