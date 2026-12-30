@@ -37,3 +37,6 @@
 .pressure-open{display:block;width:100%;margin-top:5px;padding:4px 5px;background:#34443c;border-color:#627063;color:#dfead7;font-size:10px;font-weight:650;letter-spacing:.1px}
 .pressure-setting{border-top:1px solid #435346;padding:10px 0}.pressure-title{display:flex;justify-content:space-between;align-items:center;font-size:14px}.pressure-title strong{color:#d5e5bb;font-variant-numeric:tabular-nums}.pressure-setting input{display:block;touch-action:pan-y;width:100%;height:28px;accent-color:#c6d9a1;margin:7px 0 0}.pressure-setting p{font-size:11px;margin:2px 0 0;color:#aab8a9}
 @media(orientation:landscape){.view:has(.recover-button:not([hidden])) .hint{max-width:52%}}
+/* V0.2.1: meaningful traction/steering feedback. */
+#drive-info.steer-loss{color:#f2b778}
+#sway-label{font:inherit}

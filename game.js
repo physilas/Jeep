@@ -1,10 +1,10 @@
 'use strict';
-const VERSION='0.2.0', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.1', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const wheelPos=[[1.49,-.86],[1.49,.86],[-1.49,-.86],[-1.49,.86]];
-const R=.415,M=2200,G=9.81,FINISH=76,ROAD_HALF=4.8,TRACK=1.72,CG=.91;
-const zones=[{x:0,name:'Anfahrt'},{x:6,name:'Felsgarten'},{x:22,name:'Schlammsenke'},{x:35,name:'Seitenhang'},{x:48,name:'Felsrampe'},{x:66,name:'Ausfahrt'}];
+const R=.415,M=2200,G=9.81,FINISH=92,ROAD_HALF=4.8,TRACK=1.72,CG=.91;
+const zones=[{x:0,name:'Anfahrt'},{x:6,name:'Felsgarten'},{x:22,name:'Schlammsenke'},{x:35,name:'Seitenhang'},{x:48,name:'Felsrampe'},{x:66,name:'Felskehre'},{x:86,name:'Ausfahrt'}];
 // The course changes only on "Neue Route". Reset and recovery keep the same geology.
 let routeSeed=1;
 function makeCourse(seed){
@@ -20,7 +20,7 @@ const mudRuts=new Map();
 const prefs={steering:'arrows',throttle:'slider'};
 try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle}catch(e){}
 const input={gas:0,wheel:0,gasPointer:null,wheelPointer:null,wheelPrevAngle:0,wheelRotation:0};
-const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
+const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
 let width=1,height=1,dpr=1,cameraAngle=0,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
 const g=(x,c,w)=>Math.exp(-(((x-c)/w)**2)), sm=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 function band(x,a,b,c,d){return sm(a,b,x)*(1-sm(c,d,x))}
@@ -30,6 +30,10 @@ function mudness(x,y){
  // The firmer bank is gradual, not an invisible wall or an assigned lane.
  return clamp(zone*(.23+.82*g(y,center,2.1)-.14*g(y,course.mudSide*3.4,1.3))*course.mudScale,0,1);
 }
+// The dry, strong bedrock bench turns around a natural rock buttress. Its banks
+// are geometry, not scripted gates. The entrance aligns with the preceding bank.
+const bendCenter=x=>course.mudSide*2.35*(1-2*sm(68.0,83.0,x));
+const bendRim=(x,y)=>Math.abs(y-bendCenter(x));
 function terrain(x,y){
  let h=.035*Math.sin(x*.63)*Math.sin(y*1.31);
  // Split stone garden: a central high-centering rock and staggered rocks at the sides.
@@ -56,13 +60,20 @@ function terrain(x,y){
  h+=1.35*band(x,48,54,60,66);
  h+=course.ledge*band(x,51.25,52.13,56.5,59)*g(y,0,1.52);
  h+=.09*Math.sin(x*2.4+y*2.8)*band(x,48,51,62,66);
+ // The dry rock bench curves around a steep outcrop. The road surface itself
+ // is almost flat; crossing its shoulder means climbing real rock.
+ const bend=band(x,64.7,66.8,84.8,86.6),rim=bendRim(x,y);
+ h+=bend*1.65*sm(1.75,2.38,rim);
+ h+=bend*.15*Math.sin(x*2.0+y*2.8)*sm(1.9,2.75,rim);
  // Raised entry shoulders define the corridor; no hidden obstacles.
  h+=.52*sm(3.9,5.4,Math.abs(y))*band(x,6,9,64,67)+.18*sm(4.5,6.1,Math.abs(y))+.15*Math.sin(x*.34+y*.8)*sm(4.5,6.4,Math.abs(y));
  return h;
 }
-function surface(x,y){if((x<6||x>=66)&&Math.abs(y)<ROAD_HALF)return 'road';if(mudness(x,y)>.19)return 'mud';if(x>=6&&x<22||x>=48&&x<66)return 'rock';return 'dirt'}
+function surface(x,y){if((x<6||x>=86.6)&&Math.abs(y)<ROAD_HALF)return 'road';
+ if(x>=65&&x<86.6)return bendRim(x,y)<1.9?'slab':'rock';
+ if(mudness(x,y)>.19)return 'mud';if(x>=6&&x<22||x>=48&&x<65)return 'rock';return 'dirt'}
 const flotation=()=>clamp((2.2-S.pressure)/1.15,0,1);
-function mu(x,y){const t=surface(x,y),m=mudness(x,y),f=flotation();return (t==='mud'?mix(.61,.26,m)*(1+.46*f):t==='rock'?.78*(1+.11*f):t==='road'?.92*(1-.12*f):.65*(1+.10*f))*(1-.32*S.damage.tires)}
+function mu(x,y){const t=surface(x,y),m=mudness(x,y),f=flotation();return (t==='mud'?mix(.61,.26,m)*(1+.46*f):t==='rock'?.78*(1+.11*f):t==='slab'?.90*(1-.08*f):t==='road'?.92*(1-.12*f):.65*(1+.10*f))*(1-.32*S.damage.tires)}
 const rutKey=(x,y)=>Math.round(x/.55)+':'+Math.round(y/.55);
 function rutDepth(x,y){return mudRuts.get(rutKey(x,y))||0}
 function rutSink(x,y,a=0){
@@ -78,10 +89,10 @@ function rutSink(x,y,a=0){
  return Math.min(.48,(.095*m+depth)*(1-.47*f));
 }
 // +Y is the vehicle's left when heading along +X.
-const firmness=t=>t==='road'?1:t==='rock'?.40:t==='dirt'?.25:.035;
+const firmness=t=>t==='road'?1:t==='slab'?.96:t==='rock'?.48:t==='dirt'?.25:.035;
 function coordinates(px,py){const c=Math.cos(S.yaw),s=Math.sin(S.yaw);return [S.x+c*px-s*py,S.y+s*px+c*py]}
 function sampleWheels(){
- const ws=wheelPos.map(([a,b])=>{const [x,y]=coordinates(a,b),sink=rutSink(x,y,a);return {a,b,x,y,sink,h:terrain(x,y)-sink,mu:mu(x,y)*clamp(1-sink*1.1,.48,1)}});
+ const ws=wheelPos.map(([a,b])=>{const [x,y]=coordinates(a,b),sink=rutSink(x,y,a);return {a,b,x,y,sink,firm:firmness(surface(x,y)),h:terrain(x,y)-sink,mu:mu(x,y)*clamp(1-sink*1.1,.48,1)}});
  const f=(ws[0].h+ws[1].h)/2,r=(ws[2].h+ws[3].h)/2,l=(ws[0].h+ws[2].h)/2,rr=(ws[1].h+ws[3].h)/2;
  const mid=(f+r)/2,p=Math.atan2(f-r,2.98),roll=Math.atan2(rr-l,TRACK),travel=S.sway?.39:.22;
  // The belly has finite clearance; probe the entire skid plate and both bumpers.
@@ -99,9 +110,12 @@ function sampleWheels(){
  const depth=Math.max(0,-clearance);
  const support=clamp(depth*3.6,0,.95);
  // Long-travel suspension and center-of-mass offset determine the loaded wheel forces.
- const rollBias=clamp(Math.atan2(S.lateral,G)*(S.sway?.60:.25)+roll*(S.sway?.12:.025),-.28,.28);
- const risk=Math.abs(Math.tan(roll)+S.lateral/G)*CG/(TRACK/2)*(S.sway?1.12:1);
- const lateralTransfer=clamp((Math.tan(roll)+S.lateral/G)*CG/(TRACK/2),-.97,.97);
+ // The disconnected anti-roll bar permits more articulation but allows the
+ // sprung body and its center of mass to lean farther toward the downhill wheels.
+ const rollBias=clamp(Math.atan2(S.lateral,G)*(S.sway?.95:.23)+roll*(S.sway?.31:.045),-.39,.39);
+ const moment=CG*(Math.tan(roll)+S.lateral/G)+CG*.9*Math.sin(rollBias);
+ const risk=Math.abs(moment)/(TRACK/2);
+ const lateralTransfer=clamp(moment/(TRACK/2),-.97,.97);
  let total=0;
  for(const w of ws){const plane=mid+w.a*Math.tan(p)+w.b*Math.tan(roll);const def=w.h-plane;w.air=def< -travel;w.load=w.air?0:Math.max(.025,(1+def/(travel*.78))*(1-Math.sign(w.b)*lateralTransfer)*(w.a>0?1.06:.94));w.centerZ=Math.max(w.h+R,plane-travel+R);w.def=def;total+=w.load}
  const normal=M*G*Math.max(.15,Math.cos(p)*Math.cos(roll))*(1-support);
@@ -112,7 +126,7 @@ function reset(newRoute=false){
  releaseControls();
  if(newRoute){routeSeed++;course=makeCourse(routeSeed);terrainCache.clear()}
  mudRuts.clear();
- Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
+ Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
  camX=S.x;camY=0;camZ=0;cameraAngle=-2.06;S.wheels=sampleWheels().ws;$('finish').hidden=true;$('recover').hidden=true;updateUI();notice(newRoute?'Neue Route · verändertes Gelände':'Route neu gestartet');
 }
 function recover(){
@@ -120,7 +134,7 @@ function recover(){
  if(!S.tipped&&!S.stuck)return;
  releaseControls();S.recoveries++;S.bodyDamage=clamp(S.bodyDamage+.035,0,1);
  S.x=S.checkpoint;
- S.y=S.checkpointY||0;S.yaw=S.checkpointYaw||0;S.velocity=0;S.lateralV=0;S.lateral=0;S.steer=0;
+ S.y=S.checkpointY||0;S.yaw=S.checkpointYaw||0;S.velocity=0;S.lateralV=0;S.lateral=0;S.steer=0;S.wheelAngle=0;S.actualSteer=0;S.turnLoss=0;S.scrub=0;
  S.direction=1;S.pendingDrive=null;S.bite=0;S.tipRisk=0;S.tipTime=0;S.tipped=false;S.stuck=false;S.stuckTime=0;S.contact=0;S.sink=0;S.wheelSpin=[0,0,0,0];
  S.wind={center:0,front:0,rear:0};S.bind=0;
  const w=sampleWheels();S.wheels=w.ws;S.z=w.z;S.pitch=w.p;S.roll=w.roll;camX=S.x;camY=S.y;camZ=terrain(S.x,S.y);paused=false;updateUI();notice('Geborgen · Unterboden −4% · Verluste bleiben bestehen');
@@ -145,7 +159,9 @@ function step(dt){
  if(S.finish||S.tipped)return;
  if(S.pendingDrive&&Math.abs(S.velocity)<=2.0){const next=S.pendingDrive;applyDrive(next);notice(next+' eingelegt.')}
  const oldX=S.x,oldY=S.y,wdata=sampleWheels(),ws=wdata.ws,ground=surface(S.x,S.y);
- const hard=firmness(ground),speed=Math.abs(S.velocity), braking=keys.brake;
+ const speed=Math.abs(S.velocity),braking=keys.brake;
+ const weightedFirm=(i,j)=>{const a=ws[i],b=ws[j];return (a.firm*a.N+b.firm*b.N)/Math.max(1,a.N+b.N)};
+ const frontHard=weightedFirm(0,1),rearHard=weightedFirm(2,3),hard=(frontHard+rearHard)/2;
  const mud=mudness(S.x,S.y),sink=ws.reduce((a,w)=>a+w.sink,0)/4;
  // A spring-loaded accelerator controls torque only. Liftoff is not braking.
  if(braking){input.gas=0;S.gas=0;}
@@ -162,20 +178,30 @@ function step(dt){
  // Open axle differentials accept the left/right rate difference; a part-time transfer
  // case cannot accept a front/rear average difference.
  const four=S.drive!=='2H'&&!S.failed.center, rearLock=S.rear&&!S.failed.rear,frontLock=S.front&&four&&!S.failed.front;
- const steeringAuthority=1/(1+hard*((four?.20:0)+(rearLock?.35:0)+(frontLock?1.55:0))+.38*S.bind+(frontLock?.16:0));
- S.actualSteer=.50*S.steer*steeringAuthority;
+ // Locking is not an arbitrary speed penalty. When both tires on an axle have
+ // grip, their forced equal speeds resist different corner radii. If a wheel
+ // hangs freely or is on mud, this lateral scrub largely disappears.
+ const equalGrip=i=>2*Math.min(ws[i].capacity,ws[i+1].capacity)/Math.max(1,ws[i].capacity+ws[i+1].capacity);
+ const frontPair=frontHard*equalGrip(0),rearPair=rearHard*equalGrip(2);
+ const authority=1/(1+(four?.24*hard:0)+(rearLock?.72*rearPair:0)+(frontLock?(2.58+.58*S.gas)*frontPair:0)+.34*S.bind);
+ S.wheelAngle=.50*S.steer;S.actualSteer=S.wheelAngle*authority;
+ S.turnLoss=Math.abs(S.steer)>.09?1-authority:0;
  const curvature=Math.tan(S.actualSteer)/2.98;
- const rates=ws.map(w=>Math.hypot(1-w.b*curvature,w.a>0?2.98*curvature:0)*R/Math.max(.35,w.radius));
+  const rates=ws.map(w=>Math.hypot(1-w.b*curvature,w.a>0?2.98*curvature:0)*R/Math.max(.35,w.radius));
  const differences={center:(rates[0]+rates[1]-rates[2]-rates[3])*.5,front:rates[0]-rates[1],rear:rates[2]-rates[3]};
  const locked={center:four,front:frontLock,rear:rearLock};
  // Signed spring windup. Opposite steering or reversing can unwind an axle;
  // tire slip on loose surfaces relaxes the stored torsional strain.
  for(const k of ['center','front','rear']){
-   const engaged=locked[k],decay=engaged?(.065+2.55*(1-hard)**1.7):2.8;
-   S.wind[k]=clamp(S.wind[k]*Math.exp(-dt*decay)+(engaged?S.velocity*dt*differences[k]*hard*2.7:0),-1,1);
+   const engaged=locked[k],firm=k==='front'?frontPair:k==='rear'?rearPair:hard,decay=engaged?(.065+2.55*(1-firm)**1.7):2.8;
+   S.wind[k]=clamp(S.wind[k]*Math.exp(-dt*decay)+(engaged?S.velocity*dt*differences[k]*firm*3.2:0),-1,1);
  }
  S.bind=Math.max(...Object.values(S.wind).map(Math.abs));
- const mismatch=hard*(Math.abs(differences.center)*(four?1:0)+Math.abs(differences.front)*(frontLock?1:0)+Math.abs(differences.rear)*(rearLock?1:0));
+ const mismatch=hard*Math.abs(differences.center)*(four?1:0)+frontPair*Math.abs(differences.front)*(frontLock?1:0)+rearPair*Math.abs(differences.rear)*(rearLock?1:0);
+ // A steered, locked front axle drags sideways when effective path curvature is
+ // below requested curvature. That uses traction otherwise available for propulsion.
+ const scrub=(frontLock?frontPair*Math.abs(Math.tan(S.wheelAngle)-Math.tan(S.actualSteer)):0)+(rearLock?rearPair*Math.abs(curvature)*TRACK*.30:0);
+ S.scrub=clamp(scrub*2.7,0,1);
  S.lateral=S.velocity*S.velocity/2.98*Math.tan(S.actualSteer);
   S.tipRisk=wdata.risk;S.sideLoad=clamp(S.tipRisk,0,1);S.contact=wdata.support;S.contactKind=wdata.contactKind;S.clearance=wdata.clearance;S.sink=sink;
  S.pitch=mix(S.pitch,wdata.p,clamp(dt*7,0,1));S.roll=mix(S.roll,wdata.roll+wdata.rollBias,clamp(dt*7,0,1));S.z=mix(S.z,wdata.z,clamp(dt*10,0,1));
@@ -189,10 +215,10 @@ function step(dt){
  const torqueForce=(S.drive==='4L'?27000: S.drive==='4H'?11000:9000)*S.gas*Math.max(.13,1-speed/maxV)*(1-.18*S.wear);
  const requestedSlip=torqueForce>800?clamp((torqueForce-cap)/torqueForce,0,1):0;
  // Spinning tires shear the soft ground, reducing usable thrust and digging in.
- const force=Math.min(torqueForce,cap)*(1-mud*.95*sm(.14,.66,requestedSlip));
+ const force=Math.min(torqueForce,cap)*(1-mud*.95*sm(.14,.66,requestedSlip))*(1-.24*S.scrub);
  const contactDrag=M*G*wdata.support*.69;
- const basicResistance=(ground==='mud'?.028+.052*mud+sink*.73:ground==='road'?.018+.012*flotation():.032)*M*G+contactDrag;
- const scrubForce=speed>.035?M*G*(.28*mismatch+.10*(Math.abs(S.wind.center)+.5*Math.abs(S.wind.rear)+.5*Math.abs(S.wind.front))*hard):0;
+ const basicResistance=(ground==='mud'?.028+.052*mud+sink*.73:(ground==='road'||ground==='slab')?.018+.012*flotation():.032)*M*G+contactDrag;
+ const scrubForce=M*G*(.37*mismatch+.13*(Math.abs(S.wind.center)+.5*Math.abs(S.wind.rear)+.5*Math.abs(S.wind.front))*hard+.23*scrub);
  const resistance=basicResistance+scrubForce;
  // Engine drag is stronger in low range, but releasing the accelerator neither
  // engages the service brakes nor freezes the car on a slope.
@@ -201,8 +227,8 @@ function step(dt){
  const net=S.direction*force-grade;
  let a;
  if(speed>.035)a=(net-Math.sign(S.velocity)*(resistance+engineBrake)-S.velocity*(S.drive==='4L'?420:205))/M;
- else if(Math.abs(net)<=basicResistance){a=0;S.velocity=0}
- else a=(net-Math.sign(net)*basicResistance)/M;
+ else if(Math.abs(net)<=resistance){a=0;S.velocity=0}
+ else a=(net-Math.sign(net)*resistance)/M;
  if(braking){
   // Separate, strong service brake; can hold the stopped vehicle on a slope.
   S.velocity*=Math.exp(-dt*13);if(Math.abs(S.velocity)<.09)S.velocity=0;
@@ -229,7 +255,7 @@ function step(dt){
  // The component loses torque capacity as it wears, and can fail if repeatedly abused.
  for(const k of ['center','front','rear']){
    const strain=Math.abs(S.wind[k]),overload=Math.max(0,strain-.20);
-   if(locked[k])S.damage[k]=clamp(S.damage[k]+travelled*hard*overload**1.25*(.012+.009*S.gas),0,1);
+   if(locked[k])S.damage[k]=clamp(S.damage[k]+travelled*hard*(overload**1.25*(.016+.012*S.gas)+(k==='front'&&frontLock?scrub*.018:0)),0,1);
    if(!S.failed[k]&&S.damage[k]>=.98){
      S.failed[k]=true;S.wind[k]=0;
      if(k==='center'){S.pendingDrive=null;S.drive='2H';S.front=false;S.rear=false;S.sway=false}
@@ -238,7 +264,7 @@ function step(dt){
      notice((k==='center'?'Verteilergetriebe':k==='front'?'Vorderachse':'Hinterachse')+' beschädigt – Antrieb eingeschränkt!')
    }
  }
- S.damage.tires=clamp(S.damage.tires+travelled*hard*(mismatch*.016+Math.max(0,S.bind-.18)*.012+(ground==='road'?flotation()*.0025:0)),0,1);
+ S.damage.tires=clamp(S.damage.tires+travelled*hard*(mismatch*.020+Math.max(0,S.bind-.18)*.015+scrub*.018+((ground==='road'||ground==='slab')?flotation()*.0025:0)),0,1);
  S.bodyDamage=clamp(S.bodyDamage+travelled*wdata.support*(.014+.025*speed)+dt*wdata.support*S.gas*.002,0,1);
  S.wear=Math.max(S.damage.center,S.damage.front,S.damage.rear);
  S.rpm=Math.round(700+(S.drive==='4L'?4:1)*260*Math.abs(S.velocity)+S.gas*500);
@@ -247,7 +273,12 @@ function step(dt){
  if(S.started)S.elapsed+=dt;
  S.travel+=travelled;S.rotation+=S.velocity*dt/R;
  for(let i=0;i<4;i++){const w=ws[i],driven=i>=2?!S.failed.rear:four&&!S.failed.front;const avail=i<2?front:rear; const req=torqueForce/(S.drive==='2H'?1:2);
-   w.slip=driven&&S.gas>.06?clamp((req-avail)/Math.max(800,req),0,1)*(w.air?1:w.load<.5?1:.92):0;
+   const slipping=driven&&S.gas>.06?clamp((req-avail)/Math.max(800,req),0,1):0,axleLocked=i<2?frontLock:rearLock;
+   // An open differential spins its low-grip tire first rather than colouring
+   // both the same. A locked axle shares the usable contact from both wheels.
+   const weaker=w.capacity<=ws[i^1].capacity;
+   w.slip=slipping*(axleLocked?(w.air?1:.92):(weaker?1:.18));
+   w.scrub=driven&&axleLocked?clamp((i<2?frontPair:rearPair)*Math.abs(S.steer)*(i<2?1-authority:.22),0,1):0;
    const localMud=mudness(w.x,w.y);
    // Each rut is stored at a terrain cell, so moving to a fresh line or recovering
    // does not magically repair the churned-up patch the player just left.
@@ -259,7 +290,7 @@ function step(dt){
  }
  S.slip=Math.max(...ws.map(w=>w.slip));S.wheels=ws;S.maxProgress=Math.max(S.maxProgress,S.x);
  const digging=mud>.32&&sink>.18;
- const obstructed=wdata.support>.095||digging||S.slip>.28;
+ const obstructed=wdata.support>.095||digging||S.slip>.28||S.scrub>.35;
  if(S.gas>.15&&speed<.16&&obstructed)S.stuckTime+=dt;
  else if(speed>.40)S.stuckTime=Math.max(0,S.stuckTime-dt*3);
  S.stuck=S.stuckTime>2;
@@ -270,7 +301,7 @@ function step(dt){
  if(S.x>=FINISH&&!S.finish){
   S.finish=true;paused=true;releaseControls();let best=null;
   const condition=Math.round((1-Math.max(S.wear,S.bodyDamage,S.damage.tires))*100);
-  try{const id='rubiconBest020-'+routeSeed;best=Number(localStorage.getItem(id))||null;if(!S.recoveries&&(!best||S.elapsed<best))localStorage.setItem(id,S.elapsed)}catch(e){}
+  try{const id='rubiconBest021-'+routeSeed;best=Number(localStorage.getItem(id))||null;if(!S.recoveries&&(!best||S.elapsed<best))localStorage.setItem(id,S.elapsed)}catch(e){}
   $('result').textContent='Route '+routeSeed+' · '+Math.round(S.elapsed)+' s · Zustand '+condition+'% · Bergungen '+S.recoveries+(best?' · Bestzeit ohne Bergung '+Math.round(best)+' s':'');
   $('finish-title').textContent=S.recoveries?'Route bewältigt.':'Route selbst bezwungen.';
   $('finish').hidden=false
@@ -295,7 +326,7 @@ function cylinder(center,length,radius,axis,color,wheel=false,steer=0,rotation=0
  poly(a,color,false);poly(b,color,false);
  if(wheel){for(const side of [-1,1]){const cy=side*(length/2+.006);const ring=(r,off=0)=>Array.from({length:n},(_,i)=>tr([r*Math.cos(i*2*Math.PI/n),cy+side*off,r*Math.sin(i*2*Math.PI/n)]));poly(ring(radius*.61),'#929c9b',true);poly(ring(radius*.49,.01),'#303d3f',false);for(let i=0;i<6;i++){let t=i*Math.PI/3+rotation; const pts=[[.16,t-.11],[radius*.55,t-.08],[radius*.55,t+.08],[.16,t+.11]].map(([r,v])=>tr([r*Math.cos(v),cy+side*.014,r*Math.sin(v)]));poly(pts,'#c7cecb',false)} poly(ring(radius*.19,.02),'#a0a9a8',true)}}
 }
-const terrainColors={dirt:'#c09f72',rock:'#aaa69c',mud:'#68503c',road:'#747f80'};
+const terrainColors={dirt:'#c09f72',rock:'#aaa69c',mud:'#68503c',road:'#747f80',slab:'#9aaca9'};
 const terrainCache=new Map(),terrainStep=.55,terrainLight=norm([-.85,-.54,1.05]);
 /* Static heightfield: cache the geometry and directional lighting. This avoids
    thousands of fresh height samples and temporary vectors on every mobile frame. */
@@ -304,6 +335,7 @@ function makeTerrainFace(verts,type,cx,cy){
  const z=verts.reduce((sum,v)=>sum+v[2],0)/3,lo=Math.min(...verts.map(v=>v[2])),hi=Math.max(...verts.map(v=>v[2]));
  let base=terrainColors[type],lighting=.48+.73*Math.max(0,dot(n,terrainLight));
  if(Math.abs(cy)>ROAD_HALF+.15){base='#84967a';lighting=.72+.35*Math.max(0,dot(n,terrainLight))}
+ else if(type==='slab'){base='#a4b4af';lighting=.74+.32*Math.max(0,dot(n,terrainLight))}
  else if(type==='rock'){base=n[2]<.76?'#938d83':z>.75?'#d0c4ae':'#b7b1a2';lighting*=.95+clamp(z,0,2)*.08}
  else if(type==='mud'){base=z<-.33?'#3e4a42':z<-.17?'#514137':'#8c7053';lighting=.66+.47*Math.max(0,dot(n,terrainLight))}
  else if(type==='road'){lighting=.86+.19*Math.max(0,dot(n,terrainLight))}
@@ -335,11 +367,11 @@ function terrainMesh(){
  const d=terrainStep,x0=Math.max(-7,S.x-11),x1=Math.min(FINISH+12,S.x+21);
  for(let ix=Math.floor(x0/d);ix<Math.ceil(x1/d);ix++)for(let iy=-12;iy<12;iy++)for(const f of tile(ix,iy))emitTerrain(f);
  // Distinct white edge lines indicate firm hard ground; rock and mud are unmarked.
- for(const [a,b] of [[-2,6],[66,FINISH+3]]){for(let x=Math.max(a,Math.floor(S.x-12));x<Math.min(b,S.x+19);x+=1){for(const y of [-4.43,4.43]){const xx=Math.min(x+1,b),w=.035;poly([[x,y-w,terrain(x,y-w)+.018],[xx,y-w,terrain(xx,y-w)+.018],[xx,y+w,terrain(xx,y+w)+.018],[x,y+w,terrain(x,y+w)+.018]],'#deded0',false,false)}}}
+ for(const [a,b] of [[-2,6],[86.6,FINISH+3]]){for(let x=Math.max(a,Math.floor(S.x-12));x<Math.min(b,S.x+19);x+=1){for(const y of [-4.43,4.43]){const xx=Math.min(x+1,b),w=.035;poly([[x,y-w,terrain(x,y-w)+.018],[xx,y-w,terrain(xx,y-w)+.018],[xx,y+w,terrain(xx,y+w)+.018],[x,y+w,terrain(x,y+w)+.018]],'#deded0',false,false)}}}
  // markers, roadside rocks and shrubs, distributed deterministically.
  for(let k=0;k<45;k++){const x=k*1.85+1,side=k%2?-1:1,y=side*(5.25+.35*Math.sin(k*2.1));if(Math.abs(x-S.x)>22)continue;const z=terrain(x,y),r=.3+.3*(.5+.5*Math.sin(k*8.25));const p=[[x-r,y-r,z],[x+r,y-r*.6,z+.02],[x+r*.7,y+r,z],[x-r*.5,y+r,z],[x-r*.15,y+.06,z+r*.75]];for(let i=0;i<4;i++)poly([p[i],p[(i+1)%4],p[4]],'#8b8b7b',true)}
  // Small roadside stakes define the site boundary; there are no gates.
- for(const x of [6,22,35,48,66,FINISH])for(const y of [-4.62,4.62]){if(Math.abs(x-S.x)>25)continue;let z=terrain(x,y);box(x-.045,x+.045,y-.045,y+.045,z,z+.72,'#e1ddc2');box(x-.08,x+.08,y-.08,y+.08,z+.55,z+.72,x===FINISH?'#3d795c':'#d0a353')}
+ for(const x of [6,22,35,48,66,86.6,FINISH])for(const y of [-4.62,4.62]){if(Math.abs(x-S.x)>25)continue;let z=terrain(x,y);box(x-.045,x+.045,y-.045,y+.045,z,z+.72,'#e1ddc2');box(x-.08,x+.08,y-.08,y+.08,z+.55,z+.72,x===FINISH?'#3d795c':'#d0a353')}
  // Actual churned-up mud cells show dark gouges. Wheel sink uses these cells too.
  for(const [key,depth] of mudRuts){if(depth<.035)continue;const [ix,iy]=key.split(':').map(Number),x=ix*.55,y=iy*.55;if(Math.abs(x-S.x)>20)continue;
   const r=.26,points=[[-r,-r],[r,-r],[r,r],[-r,r]].map(([dx,dy])=>[x+dx,y+dy,terrain(x+dx,y+dy)+.020]);poly(points,depth>.20?'#372f29':'#594b3b',false,false)
@@ -382,7 +414,7 @@ function vehicle(){
  for(const y of [-.78,.78])B(-2.18,-2.147,y-.09,y+.09,.26,.49,'#ac4340',true);
  // live axle housings; visible cylinders and four wheels follow independent contacts
  for(const axle of [0,2]){const a=S.wheels[axle],b=S.wheels[axle+1];if(a&&b){const c=[(a.x+b.x)/2,(a.y+b.y)/2,(a.centerZ+b.centerZ)/2];cylinder(c,1.69,.062,'y','#3a4541',false,S.yaw);box(c[0]-.13,c[0]+.13,c[1]-.13,c[1]+.13,c[2]-.1,c[2]+.1,'#515a55')}}
- for(let i=0;i<4;i++){const w=S.wheels[i];if(!w)continue;cylinder([w.x,w.y,w.centerZ],.28,R,'y','#202b2b',true,S.yaw+(i<2?S.actualSteer:0),S.wheelSpin[i]||0)}
+ for(let i=0;i<4;i++){const w=S.wheels[i];if(!w)continue;cylinder([w.x,w.y,w.centerZ],.28,R,'y','#202b2b',true,S.yaw+(i<2?S.wheelAngle:0),S.wheelSpin[i]||0)}
  cylinder(carTransform([-2.28,0,.62]),.27,R*.99,'x','#26302f',true,S.yaw,0);
 }
 function background(){const grd=ctx.createLinearGradient(0,0,0,height);grd.addColorStop(0,'#9fb5bb');grd.addColorStop(.55,'#dfe0c9');grd.addColorStop(1,'#8f9986');ctx.fillStyle=grd;ctx.fillRect(0,0,width,height);
@@ -412,7 +444,7 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
   c.fillStyle='#9cb1a3';c.beginPath();c.moveTo(125,3);c.lineTo(115,11);c.lineTo(135,11);c.closePath();c.fill();
   c.fillStyle='#52675b';c.fillRect(102,34,46,87);c.strokeStyle=Math.abs(S.wind.center)>.65?'#e56d56':Math.abs(S.wind.center)>.25?'#e9b46b':'#788d79';c.lineWidth=4;c.beginPath();c.moveTo(125,35);c.lineTo(125,129);c.stroke();
   [[40,S.front],[121,S.rear]].forEach(([y,locked])=>{const strain=Math.abs(y===40?S.wind.front:S.wind.rear);c.strokeStyle=strain>.65?'#e56d56':strain>.25?'#e9b46b':locked?'#d4e4ae':'#869888';c.lineWidth=locked?6:3;c.beginPath();c.moveTo(60,y);c.lineTo(190,y);c.stroke();if(locked){c.fillStyle='#d4e4ae';c.fillRect(119,y-6,12,12)}});
-  for(let i=0;i<4;i++){let w=S.wheels[i],x=i%2===0?173:49,y=i<2?23:104;let color=!w||w.air?'#647678':w.slip>.16?'#e7a25b':'#a3c78c';c.fillStyle=color;c.beginPath();c.roundRect(x,y,28,34,6);c.fill();c.fillStyle='#192623';let load=w?Math.round(w.N/1000*10)/10:0;c.fillText(w&&w.air?'frei':load.toFixed(1),x+14,y+23);c.fillStyle='#b9c9b9';c.font='12px system-ui';c.fillText(i<2?(i%2?'VL':'VR'):(i%2?'HL':'HR'),x+14,y-4);c.font='15px system-ui'}
+  for(let i=0;i<4;i++){let w=S.wheels[i],x=i%2===0?173:49,y=i<2?23:104;let color=!w||w.air?'#647678':(w.slip>.16||w.scrub>.25)?'#e7a25b':'#a3c78c';c.fillStyle=color;c.beginPath();c.roundRect(x,y,28,34,6);c.fill();c.fillStyle='#192623';let load=w?Math.round(w.N/1000*10)/10:0;c.fillText(w&&w.air?'frei':load.toFixed(1),x+14,y+23);c.fillStyle='#b9c9b9';c.font='12px system-ui';c.fillText(i<2?(i%2?'VL':'VR'):(i%2?'HL':'HR'),x+14,y-4);c.font='15px system-ui'}
   c.fillStyle='#aebdad';c.font='11px system-ui';c.fillText('Radlast in kN',125,160);
  }else if(S.monitor==='profile'){
  const samples=[];let min=Infinity,max=-Infinity;
@@ -432,11 +464,11 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
  const scale=13,cx=W/2,cy=H-23;c.fillStyle='#49574b';c.fillRect(0,0,W,H);
  const toWorld=(long,lat)=>[S.x+Math.cos(S.yaw)*long-Math.sin(S.yaw)*lat,S.y+Math.sin(S.yaw)*long+Math.cos(S.yaw)*lat];
  for(let l=-1;l<11;l+=.45)for(let a=-9;a<9;a+=.45){let [x,y]=toWorld(l,a);let h=terrain(x,y);let typ=surface(x,y);const slope=Math.hypot((terrain(x+.24,y)-terrain(x-.24,y))/.48,(terrain(x,y+.24)-terrain(x,y-.24))/.48);const rel=h-terrain(x-.9,y);
-   const m=mudness(x,y);const base=typ==='mud'?(m>.72?'#493529':m>.45?'#795238':'#a0855a'):typ==='rock'?(slope>.65?'#96816a':'#c3b9a2'):typ==='road'?'#747f80':'#be9c69';
+   const m=mudness(x,y);const base=typ==='mud'?(m>.72?'#493529':m>.45?'#795238':'#a0855a'):typ==='rock'?(slope>.65?'#796658':'#c3b9a2'):typ==='slab'?'#a1b6b2':typ==='road'?'#747f80':'#be9c69';
    c.fillStyle=shade(base,clamp(.85+.26*rel+.25*h,.65,1.35));if(Math.abs(y)>ROAD_HALF)c.fillStyle='#657662';if(rutDepth(x,y)>.10)c.fillStyle='#42342e';
    c.fillRect(cx-(a+.45)*scale,cy-l*scale,6.4,6.4)}
  // Predicted left and right tire lines follow the actual steering curvature.
- c.strokeStyle='#e7e8d2';c.lineWidth=1.5;c.setLineDash([6,4]);
+ c.strokeStyle=S.turnLoss>.35?'#f0b970':'#e7e8d2';c.lineWidth=1.8;c.setLineDash([6,4]);
  const curvature=Math.tan(S.actualSteer)/2.98;
  for(const b of [-.86,.86]){c.beginPath();for(let i=0;i<=30;i++){const d=1.49+i*.28,theta=curvature*d;
  const long=Math.abs(curvature)<.001?d:Math.sin(theta)/curvature,side=Math.abs(curvature)<.001?0:(1-Math.cos(theta))/curvature;
@@ -472,30 +504,37 @@ function updateUI(){
  $('traction-key').hidden=S.monitor!=='grip';
  $('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%';$('reverse').textContent=S.direction===1?'D':'R';
  document.querySelectorAll('[data-drive]').forEach(b=>{b.classList.toggle('selected',b.dataset.drive===S.drive);b.classList.toggle('pending',b.dataset.drive===S.pendingDrive);b.disabled=S.failed.center&&b.dataset.drive!=='2H'});
- $('drive-info').textContent=S.drive==='2H'?'Hinterrad':S.drive==='4H'?'Allrad':'Untersetzung';
+ $('drive-info').textContent=S.turnLoss>.30?'Lenkwirkung '+Math.round((1-S.turnLoss)*100)+'%':S.drive==='2H'?'Hinterrad':S.drive==='4H'?'Allrad':'Untersetzung';
+ $('drive-info').classList.toggle('steer-loss',S.turnLoss>.30);
+ $('sway-label').textContent=S.sway?'STABI AUS':'STABI AN';
  for(const [id,key] of [['rear','rear'],['front','front'],['sway','sway']]){$(id).classList.toggle('selected',S[key]);$(id).querySelector('span').textContent=S[key]?'●':'○';$(id).setAttribute('aria-pressed',String(S[key]))}
  $('front').disabled=!S.rear||S.drive!=='4L'||S.failed.front;$('rear').disabled=S.drive!=='4L'||S.failed.rear;$('sway').disabled=S.drive==='2H';
  const x=S.x;const stage=zones.filter(z=>x>=z.x).at(-1)||zones[0];
  $('stage').textContent=stage.name;
- const air=S.wheels.some(v=>v.air),slip=S.wheels.some(v=>v.slip>.3),firm=surface(x,S.y)==='road';
+ const air=S.wheels.some(v=>v.air),slip=S.wheels.some(v=>v.slip>.3),firm=['road','slab'].includes(surface(x,S.y));
+ const fLoad=S.wheels.slice(0,2).map(w=>w.N),rLoad=S.wheels.slice(2).map(w=>w.N);
+ const unequal=a=>a.length===2&&Math.min(...a)<.40*Math.max(...a);
  $('hint').textContent=
  S.tipped?'Umgekippt. Bergung zum letzten sicheren Stand möglich.':
- S.stuck?(S.contact>.15?'Felskontakt: zurücksetzen oder bergen.':S.sink>.15?'Eingegraben: Druck reduzieren, dosiert lenken und Gas geben.':'Festgefahren: andere Fahrlinie versuchen.'):
+ S.stuck?(S.contact>.15?(S.front?'Felskontakt: VA-Sperre öffnen und zurücksetzen.':'Felskontakt: zurücksetzen oder bergen.'):S.sink>.15?'Eingegraben: Druck reduzieren, dosiert lenken und Gas geben.':'Festgefahren: andere Fahrlinie versuchen.'):
  S.contact>.12?(S.contactKind==='bumper'?'Stoßfänger am Fels – zurück, andere Linie wählen.':'Unterboden auf Fels – nicht mit Gewalt weiter.'):
  S.tipRisk>.78?'Kippgefahr! Sofort Tempo reduzieren und Hanglinie prüfen.':
  S.sink>.16&&slip?'Die Reifen graben sich ein. Gas reduzieren!':
  S.failed.center?'VTG defekt: nur Hinterradantrieb verfügbar.':
  S.failed.front||S.failed.rear?'Achsschaden – Antrieb eingeschränkt.':
- S.bind>.35?'Verspannung! Sperren lösen, auf Hartboden 2H.':
- air&&!S.rear?'Wenig Radlast. Fahrlinie und Sperren prüfen.':
- S.sway&&S.tipRisk>.50?'Starke Seitenneigung: Stabi verbinden.':
+ S.front&&S.turnLoss>.42?'VA-Sperre: Jeep schiebt geradeaus. Zum Lenken öffnen.':
+ S.bind>.33?'Verspannung! Sperren öffnen, auf Hartboden 2H.':
+ S.sway&&S.tipRisk>.46?'Stabi AUS: mehr Karosserieneigung. Verbinden!':
+ unequal(rLoad)&&!S.rear&&S.drive==='4L'?'Hinterrad entlastet. HA-Sperre kann helfen.':
+ unequal(fLoad)&&S.rear&&!S.front&&S.drive==='4L'?'Vorderrad entlastet. VA-Sperre bei Bedarf.':
+ air&&!S.sway&&S.drive!=='2H'?'Rad frei: Stabi trennen für mehr Verschränkung.':
  slip&&surface(x,S.y)==='mud'?'Schlupf – dosieren, nicht eingraben.':
  firm&&S.drive!=='2H'?'Fester Boden: 2H, Sperren aus, Stabi verbinden.':
  x<6?'Felsgarten voraus: wähle deine Linie in der Routensicht.':
  x<22?'Zwischen den Felsen: Radspuren und Bodenfreiheit prüfen.':
  x<35?'Tiefe Schlammsenke: wähle festeren Boden oder dosiere den Schwung.':
  x<48?'Seitenhang: Neigung und Radlasten beobachten.':
- x<66?'Felsrampe: sanfte Linie finden, kontrolliert klettern.':'Ausfahrt: bring den Jeep heil ins Ziel.';
+ x<66?'Felsrampe: sanfte Linie finden, kontrolliert klettern.':x<86?'Trockene Felskehre: offene Achsen lenken besser.':'Ausfahrt: bring den Jeep heil ins Ziel.';
  monitor();
 }
 function setHold(key,value){

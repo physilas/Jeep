@@ -4,6 +4,13 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.1
+
+- Neue natürliche, trockene Felskehre mit geometrischen Felswänden: fester Untergrund und kleine Kurvenradien machen offene Achsen und 2H vorteilhaft. Keine Tore und keine künstliche Fahrmodus-Pflicht.
+- Reifenkontakt, Radlast und Untergrund bestimmen den seitlichen Schlupf bei gesperrten Achsen. Tatsächlicher Kurvenradius und seitliche Reibung verschlechtern sich bei der Vorderachssperre auf griffigem Boden; freihängende Räder vermindern diese Wirkung. Lenkwirkungsverlust, Verspannung und Verschleiß werden angezeigt.
+- Ein getrennter Stabilisator vergrößert die Verschränkung, lässt die Karosserie aber stärker nach außen bzw. hangabwärts rollen. STABI AN/AUS wird explizit angezeigt.
+- Route jetzt 92 m, Gewichtsverlagerung und individuelle Schlupfanzeige verbessert.
+
 ## Version 0.2.0
 
 - 76 m natürliche Strecke: Felsgarten, Schlammsenke, Seitenhang und Felsrampe; keine Slalomtore. Neue Route verändert Felspositionen, Schlammtiefe und Seitenhang. Reset wiederholt die gleiche Route.
@@ -27,6 +34,6 @@ Auf dem iPhone: In Safari öffnen, Teilen → Zum Home-Bildschirm.
 
 ## Tests
 
-`node tests/physics.cjs` prüft Felskontakt ohne dominante Vollgasstrategie, Ausrollen, Bremsen, Lenkungsrichtung, Moduswechsel, Antriebsverspannung, Schlamm-Eingraben und Wiederbefreiung, Kippen und Bergung sowie vier vollständig befahrbare Routen.
+`node tests/physics.cjs` prüft Felskontakt ohne dominante Vollgasstrategie, Ausrollen, Bremsen, Lenkungsrichtung, Moduswechsel, Antriebsverspannung, Schlamm-Eingraben und Wiederbefreiung, Kippen und Bergung eine natürliche Felskehre im direkten Vergleich von 2H, 4L offen und 4L voll gesperrt, die Wirkung des Stabilisators, einen realen Traktionsvorteil der Achssperren bei Verschränkung sowie vier vollständig befahrbare Routen.
 
 `node tests/controls-render.cjs` prüft Eingaben, Reifendruck, Moduswechsel, alle drei Monitoransichten, Renderer an den Hindernissen und Wiederherstellung nach einem künstlichen Render-Fehler (DOM/Canvas-Mock).
