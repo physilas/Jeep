@@ -4,6 +4,13 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.6 – Freie Sicht und Mehrfinger-Bedienung
+
+- Kompakte Instrumentenleiste und Tipp zum Ein-/Ausblenden von Offroad-Monitor und Detailstatus; Kamerataste und Streckenhinweise außerhalb des Geländebildes.
+- Per Wischgeste direkt in der Szene (horizontal frei um 360°, vertikal Neigung) oder über die Kamerataste in die Orbit-Ansicht wechseln. Kamera folgt weiter dem Jeep; Standardansicht zeigt die Strecke vor dem Fahrzeug stärker als die Orbit-Ansicht.
+- Schaltfunktionen reagieren auf einzelne Pointer statt nur auf den primären Touch-Klick. D/R lässt sich bei gehaltener Bremse bereits während des Abbremsens anfordern und wird bei nahezu Stillstand eingelegt. Wenn die Bremse vorher gelöst wird, wird die Anforderung verworfen. 4L behält die bisherige sichere Umschaltgrenze und die Achssperren ihre Modus-Abhängigkeiten.
+- Unveränderte Fahrzeuggeometrie und Strecken-/Fahrphysik außerhalb der Schaltlogik.
+
 ## Version 0.2.5 – Motorhaube und Frontprofil
 
 Die Motorhaube und der Kühlergrill wurden nach dem [Seitenprofil eines serienmäßigen JL](https://www.alexandersmotorgroup.co.uk/jeep/new-cars/wrangler/) neu proportioniert. Die aus dem 3D-Mesh gemessene Distanz zwischen Windlauf und Kühlergrill beträgt rund 1,20 m (fotobasierte Näherung, kein Herstellermaß). Beide Renderer verwenden dieselbe verkürzte Haubengeometrie und angepasste vordere Kotflügel. Die Außenmaße, Achspositionen und Fahrphysik bleiben unverändert.

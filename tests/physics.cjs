@@ -17,7 +17,11 @@ vm.runInContext(script+`
  setup({velocity:1.75});requestDrive('4L');assert(S.drive==='4L');
  setup({velocity:3.5});keys.brake=true;requestDrive('4L');assert(S.pendingDrive==='4L');run(.5);assert(S.drive==='4L'&&S.pendingDrive===null);
  setup({velocity:3.5});requestDrive('4L');assert(S.drive==='2H'&&!S.pendingDrive);
- console.log('Coasting, brake, steering and mode changes passed');
+ setup({velocity:4});requestDirection();assert(S.direction===1&&S.pendingDirection===null);
+ keys.brake=true;requestDirection();assert(S.pendingDirection===-1&&S.direction===1);run(.6);assert(S.direction===-1&&S.velocity===0&&S.pendingDirection===null);keys.brake=false;input.gas=.28;run(.4);assert(S.velocity<0);
+ setup({velocity:-3,direction:-1});keys.brake=true;requestDirection();run(.6);assert(S.direction===1&&S.velocity===0);
+ setup({velocity:3});keys.brake=true;requestDirection();keys.brake=false;run(.1);assert(S.direction===1&&S.pendingDirection===null);
+  console.log('Coasting, brake, steering and mode changes passed');
  setup({x:2,velocity:2,drive:'4H'});input.gas=.35;input.wheel=.85;run(2.5);
  assert(Math.abs(S.wind.center)>.10&&S.damage.center>0);
  const oldDamage=S.damage.center;S.drive='2H';input.wheel=0;run(1.4);assert(Math.abs(S.wind.center)<.08&&S.damage.center>=oldDamage);

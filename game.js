@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.2.5', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.6', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
@@ -21,8 +21,9 @@ const mudRuts=new Map();
 const prefs={steering:'arrows',throttle:'slider',graphics:'auto'};
 try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle;if(['auto','detail','classic'].includes(saved.graphics))prefs.graphics=saved.graphics}catch(e){}
 const input={gas:0,wheel:0,gasPointer:null,wheelPointer:null,wheelPrevAngle:0,wheelRotation:0};
-const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
-let width=1,height=1,dpr=1,cameraAngle=0,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
+const holdPointers=new Map();
+const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
+let width=1,height=1,dpr=1,cameraAngle=-2.06,cameraElevation=.56,orbitAzimuth=-2.06,orbitElevation=.56,orbitPointer=null,orbitLastX=0,orbitLastY=0,orbitStartX=0,orbitStartY=0,orbitMoved=false,cameraLead=1.15,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
 const g=(x,c,w)=>Math.exp(-(((x-c)/w)**2)), sm=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 function band(x,a,b,c,d){return sm(a,b,x)*(1-sm(c,d,x))}
 function mudness(x,y){
@@ -127,8 +128,8 @@ function reset(newRoute=false){
  releaseControls();
  if(newRoute){routeSeed++;course=makeCourse(routeSeed);terrainCache.clear()}
  mudRuts.clear();
- Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
- camX=S.x;camY=0;camZ=0;cameraAngle=-2.06;S.wheels=sampleWheels().ws;$('finish').hidden=true;$('recover').hidden=true;updateUI();notice(newRoute?'Neue Route · verändertes Gelände':'Route neu gestartet');
+ Object.assign(S,{x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.8,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.41,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]});
+ camX=S.x;camY=0;camZ=0;cameraAngle=S.yaw+(S.view===3?orbitAzimuth:S.view===1?Math.PI:S.view===2?-Math.PI/2:-2.06);S.wheels=sampleWheels().ws;$('finish').hidden=true;$('recover').hidden=true;updateUI();notice(newRoute?'Neue Route · verändertes Gelände':'Route neu gestartet');
 }
 function recover(){
  // Recovery is a costly return to previously passed, safe terrain; never forward.
@@ -136,7 +137,7 @@ function recover(){
  releaseControls();S.recoveries++;S.bodyDamage=clamp(S.bodyDamage+.035,0,1);
  S.x=S.checkpoint;
  S.y=S.checkpointY||0;S.yaw=S.checkpointYaw||0;S.velocity=0;S.lateralV=0;S.lateral=0;S.steer=0;S.wheelAngle=0;S.actualSteer=0;S.turnLoss=0;S.scrub=0;
- S.direction=1;S.pendingDrive=null;S.bite=0;S.tipRisk=0;S.tipTime=0;S.tipped=false;S.stuck=false;S.stuckTime=0;S.contact=0;S.sink=0;S.wheelSpin=[0,0,0,0];
+ S.direction=1;S.pendingDrive=null;S.pendingDirection=null;S.bite=0;S.tipRisk=0;S.tipTime=0;S.tipped=false;S.stuck=false;S.stuckTime=0;S.contact=0;S.sink=0;S.wheelSpin=[0,0,0,0];
  S.wind={center:0,front:0,rear:0};S.bind=0;
  const w=sampleWheels();S.wheels=w.ws;S.z=w.z;S.pitch=w.p;S.roll=w.roll;camX=S.x;camY=S.y;camZ=terrain(S.x,S.y);paused=false;updateUI();notice('Geborgen · Unterboden −4% · Verluste bleiben bestehen');
 }
@@ -156,8 +157,25 @@ function requestDrive(next){
  }
  applyDrive(next);
 }
+// A request made while braking is retained until the Jeep is essentially
+// stopped. Never engage the opposing direction against a moving drivetrain.
+function applyDirection(next){
+ S.direction=next;S.pendingDirection=null;
+ if(keys.brake&&Math.abs(S.velocity)<=.38)S.velocity=0;
+}
+function requestDirection(){
+ if(S.pendingDirection!==null){S.pendingDirection=null;notice('Richtungswechsel abgebrochen.');return}
+ const next=-S.direction;
+ if(Math.abs(S.velocity)<=.38){applyDirection(next);return}
+ if(keys.brake){S.pendingDirection=next;notice((next===1?'D':'R')+' wird beim Anhalten eingelegt.')}
+ else notice('Zum Richtungswechsel abbremsen oder die Bremse halten.');
+}
 function step(dt){
  if(S.finish||S.tipped)return;
+ if(S.pendingDirection!==null){
+  if(keys.brake&&Math.abs(S.velocity)<=.38){const next=S.pendingDirection;applyDirection(next);notice((next===1?'D':'R')+' eingelegt.')}
+  else if(!keys.brake){S.pendingDirection=null;notice('Richtungswechsel abgebrochen. Bremse weiter halten.')}
+ }
  if(S.pendingDrive&&Math.abs(S.velocity)<=2.0){const next=S.pendingDrive;applyDrive(next);notice(next+' eingelegt.')}
  const oldX=S.x,oldY=S.y,wdata=sampleWheels(),ws=wdata.ws,ground=surface(S.x,S.y);
  const speed=Math.abs(S.velocity),braking=keys.brake;
@@ -474,12 +492,17 @@ glCanvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gpuLost=true
 glCanvas.addEventListener('webglcontextrestored',()=>{gpuLost=false;gpuFailed=false;gpu=null});
 function render(){
  camX=mix(camX,S.x,.13);camY=mix(camY,S.y,.13);camZ=mix(camZ,terrain(S.x,S.y),.1);
- let desired=S.view===0?-.97:S.view===1?-Math.PI/2+.03:-.16; // camera angle relative to vehicle: side/back, chase, side
- const goal= S.yaw + (S.view===1?Math.PI: S.view===2?-Math.PI/2:-2.06);
- const diff=Math.atan2(Math.sin(goal-cameraAngle),Math.cos(goal-cameraAngle));cameraAngle+=diff*.095;
- let elevation=S.view===1?.86:S.view===2?.40:.56;const c=Math.cos(cameraAngle),s=Math.sin(cameraAngle),h=Math.cos(elevation),v=Math.sin(elevation);
+ const free=S.view===3;
+ const relative=free?orbitAzimuth:S.view===1?Math.PI:S.view===2?-Math.PI/2:-2.06;
+ const goal=S.yaw+relative,diff=Math.atan2(Math.sin(goal-cameraAngle),Math.cos(goal-cameraAngle));cameraAngle+=diff*(orbitPointer!==null?.48:.12);
+ const desiredElevation=free?orbitElevation:S.view===1?.73:S.view===2?.37:.56;
+ cameraElevation=mix(cameraElevation,desiredElevation,orbitPointer!==null?.45:.13);
+ const c=Math.cos(cameraAngle),s=Math.sin(cameraAngle),h=Math.cos(cameraElevation),v=Math.sin(cameraElevation);
  cam.toward=[c*h,s*h,v];cam.right=[-s,c,0];cam.up=[-c*v,-s*v,h];
- cam.target=[camX+Math.cos(S.yaw)*2.9,camY+Math.sin(S.yaw)*2.9,camZ+.32];cam.scale=Math.min(width/(width<height?13.5:16.5),height/7.7)*(S.view===1?.91:1.07);
+ cameraLead=mix(cameraLead,free?0:S.view===1?1.8:1.15,.12);
+ cam.target=[camX+Math.cos(S.yaw)*cameraLead,camY+Math.sin(S.yaw)*cameraLead,camZ+(free?.90:.63)];
+ // More Jeep, less unused landscape. Preserve space around the four wheels.
+ cam.scale=Math.min(width/(width<height*1.35?(free?6.6:9.6):(free?8.8:12.0)),height/(free?5.6:S.view===1?6.6:5.7));
  if(tryGPU())return;
  background();faces=[];terrainMesh();
  // shadow follows terrain beneath vehicle
@@ -544,7 +567,8 @@ function updateUI(){
  for(const [k,id] of [['center','health-center'],['front','health-front'],['rear','health-rear'],['tires','health-tires']]){const e=$(id);if(e)e.textContent=Math.round((1-S.damage[k])*100)+'%'}
  $('rpm').textContent=S.rpm+' rpm';
  const risk=$('terrain-risk');risk.textContent=S.tipped?'Umgekippt':S.contact>.04?(S.contactKind==='bumper'?'Felskontakt · ':'Aufgesetzt · ')+Math.round(-Math.min(0,S.clearance)*100)+' cm':S.sink>.10?'Einsinken '+Math.round(S.sink*100)+' cm':'Bauchfrei '+Math.max(0,Math.round(S.clearance*100))+' cm · '+Math.round(S.roll/rad)+'°';
- risk.classList.toggle('danger',S.contact>.12||S.tipRisk>.75||S.sink>.20||S.tipped);
+ const danger=S.contact>.12||S.tipRisk>.75||S.sink>.20||S.tipped;
+ risk.classList.toggle('danger',danger);$('status-toggle').classList.toggle('danger',danger||S.bind>.33||S.wear>.20);$('hint').classList.toggle('danger',danger||S.stuck||S.bind>.33);
  $('health-body').textContent=Math.round((1-S.bodyDamage)*100)+'%';
  $('pressure-open').textContent='Reifen '+S.pressure.toFixed(1).replace('.',',')+' bar';
  $('pressure-value').textContent=S.pressure.toFixed(1).replace('.',',')+' bar';
@@ -554,7 +578,7 @@ function updateUI(){
  $('route-number').textContent='ROUTE '+routeSeed;
  $('recover').hidden=!S.stuck&&!S.tipped;
  $('traction-key').hidden=S.monitor!=='grip';
- $('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%';$('reverse').textContent=S.direction===1?'D':'R';
+ $('distance').textContent=Math.max(0,Math.round(S.x))+' / '+FINISH+' m';$('progress').style.width=clamp(S.maxProgress/FINISH*100,0,100)+'%';const gearLabel=S.direction===1?'D':'R';$('reverse').textContent=S.pendingDirection!==null?gearLabel+'→'+(S.pendingDirection===1?'D':'R'):gearLabel;$('reverse').classList.toggle('pending',S.pendingDirection!==null);
  document.querySelectorAll('[data-drive]').forEach(b=>{b.classList.toggle('selected',b.dataset.drive===S.drive);b.classList.toggle('pending',b.dataset.drive===S.pendingDrive);b.disabled=S.failed.center&&b.dataset.drive!=='2H'});
  $('drive-info').textContent=S.turnLoss>.30?'Lenkwirkung '+Math.round((1-S.turnLoss)*100)+'%':S.drive==='2H'?'Hinterrad':S.drive==='4H'?'Allrad':'Untersetzung';
  $('drive-info').classList.toggle('steer-loss',S.turnLoss>.30);
@@ -587,7 +611,7 @@ function updateUI(){
  x<35?'Tiefe Schlammsenke: wähle festeren Boden oder dosiere den Schwung.':
  x<48?'Seitenhang: Neigung und Radlasten beobachten.':
  x<66?'Felsrampe: sanfte Linie finden, kontrolliert klettern.':x<86?'Trockene Felskehre: offene Achsen lenken besser.':'Ausfahrt: bring den Jeep heil ins Ziel.';
- monitor();
+ if(!$('monitor-panel').hidden)monitor();
 }
 function setHold(key,value){
  keys[key]=value;
@@ -604,8 +628,38 @@ function releaseWheel(){
  const wheel=$('wheel-control'),pointer=input.wheelPointer;input.wheelPointer=null;input.wheel=0;input.wheelRotation=0;wheel.classList.remove('active');
  if(pointer!==null&&wheel.hasPointerCapture?.(pointer))try{wheel.releasePointerCapture(pointer)}catch(e){}
 }
-function releaseControls(){for(const k in keys)setHold(k,false);releaseGas();releaseWheel();S.gas=0}
-for(const b of document.querySelectorAll('[data-hold]')){const k=b.dataset.hold; b.addEventListener('pointerdown',e=>{if(paused||S.tipped)return;e.preventDefault();b.setPointerCapture(e.pointerId);setHold(k,true)});for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>setHold(k,false))}
+function releaseControls(){
+ for(const [b,id] of holdPointers){holdPointers.delete(b);if(b.hasPointerCapture?.(id))try{b.releasePointerCapture(id)}catch(e){}}
+ for(const k in keys)setHold(k,false);releaseGas();releaseWheel();
+ if(orbitPointer!==null)endOrbit(orbitPointer);S.gas=0;
+}
+for(const b of document.querySelectorAll('[data-hold]')){
+ const k=b.dataset.hold;
+ b.addEventListener('pointerdown',e=>{
+  if(paused||S.tipped||holdPointers.has(b)||(e.button!==undefined&&e.button!==0))return;
+  e.preventDefault();holdPointers.set(b,e.pointerId);b.setPointerCapture?.(e.pointerId);setHold(k,true)
+ });
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,e=>{
+  if(holdPointers.get(b)!==e.pointerId)return;holdPointers.delete(b);setHold(k,false);
+ });
+}
+// iOS may omit a compatibility click for a non-primary touch while another
+// finger is on the brake. Handle each pointer independently; clicks remain
+// available for keyboard activation and accessibility, without double toggles.
+function bindTap(b,action){
+ let active=null,lastActivation=-Infinity;
+ b.addEventListener('pointerdown',e=>{
+  if(b.disabled||active!==null||(e.button!==undefined&&e.button!==0))return;
+  e.preventDefault();active=e.pointerId;b.setPointerCapture?.(active)
+ });
+ b.addEventListener('pointerup',e=>{
+  if(active!==e.pointerId)return;active=null;
+  const r=b.getBoundingClientRect();lastActivation=performance.now();
+  if(!b.disabled&&e.clientX>=r.left-7&&e.clientX<=r.left+r.width+7&&e.clientY>=r.top-7&&e.clientY<=r.top+r.height+7)action()
+ });
+ for(const type of ['pointercancel','lostpointercapture'])b.addEventListener(type,e=>{if(active===e.pointerId){active=null;lastActivation=performance.now()}});
+ b.onclick=e=>{if(b.disabled)return;if(e&&performance.now()-lastActivation<650)return;action()};
+}
 const gasTrack=$('gas-track');
 function setSliderFromPointer(e){
  const r=gasTrack.getBoundingClientRect();
@@ -648,13 +702,46 @@ document.querySelectorAll('[data-pref]').forEach(b=>b.onclick=()=>{releaseContro
 $('pressure-slider').oninput=e=>{if(Math.abs(S.velocity)>.25)return;S.pressure=clamp(Number(e.target.value)||2.2,1.1,2.6);updateUI()};
  $('pressure-open').onclick=$('settings').onclick=()=>{paused=true;releaseControls();$('settings-dialog').hidden=false;updateUI()};
 $('settings-close').onclick=$('settings-done').onclick=()=>{$('settings-dialog').hidden=true;paused=false};
-for(const b of document.querySelectorAll('[data-drive]'))b.onclick=()=>{requestDrive(b.dataset.drive);updateUI()};
-$('reverse').onclick=()=>{if(Math.abs(S.velocity)>.38){notice('Zum Richtungswechsel abbremsen und anhalten.');return}S.direction*=-1;updateUI()};
-$('rear').onclick=()=>{S.rear=!S.rear;if(!S.rear)S.front=false;updateUI()};
-$('front').onclick=()=>{S.front=!S.front;updateUI()};
-$('sway').onclick=()=>{S.sway=!S.sway;updateUI()};
-$('camera').onclick=()=>{S.view=(S.view+1)%3;$('camera').querySelector('span').textContent=['Schräg','Von hinten','Seite'][S.view]};
-$('monitor-toggle').onclick=()=>{S.monitor=S.monitor==='grip'?'route':S.monitor==='route'?'profile':'grip';$('monitor-toggle').textContent=S.monitor==='grip'?'Route':S.monitor==='route'?'Profil':'Traktion';monitor()};
+for(const b of document.querySelectorAll('[data-drive]'))bindTap(b,()=>{requestDrive(b.dataset.drive);updateUI()});
+bindTap($('reverse'),()=>{requestDirection();updateUI()});
+bindTap($('rear'),()=>{S.rear=!S.rear;if(!S.rear)S.front=false;updateUI()});
+bindTap($('front'),()=>{S.front=!S.front;updateUI()});
+bindTap($('sway'),()=>{S.sway=!S.sway;updateUI()});
+const viewSurface=$('view');
+function setView(next){
+ if(next===3&&S.view!==3){orbitAzimuth=cameraAngle-S.yaw;orbitElevation=cameraElevation}
+ S.view=next;$('camera').querySelector('span').textContent=['Schräg','Hinten','Seite','360°'][next];$('camera').classList.toggle('free-view',next===3);
+}
+function endOrbit(id){
+ if(id!==orbitPointer)return;
+ orbitPointer=null;viewSurface.classList.remove('orbit-dragging');
+ if(viewSurface.hasPointerCapture?.(id))try{viewSurface.releasePointerCapture(id)}catch(e){}
+}
+viewSurface.addEventListener('pointerdown',e=>{
+ if(orbitPointer!==null||(e.button!==undefined&&e.button!==0)||!(e.target===viewSurface||e.target===canvas||e.target===glCanvas))return;
+ e.preventDefault();orbitPointer=e.pointerId;orbitStartX=orbitLastX=e.clientX;orbitStartY=orbitLastY=e.clientY;orbitMoved=false;
+ viewSurface.setPointerCapture?.(orbitPointer);
+});
+viewSurface.addEventListener('pointermove',e=>{
+ if(e.pointerId!==orbitPointer)return;e.preventDefault();
+ if(!orbitMoved&&Math.hypot(e.clientX-orbitStartX,e.clientY-orbitStartY)<5)return;
+ if(!orbitMoved){orbitMoved=true;setView(3);viewSurface.classList.add('orbit-dragging')}
+ orbitAzimuth-= (e.clientX-orbitLastX)*Math.PI*2/Math.max(260,width);
+ orbitAzimuth=Math.atan2(Math.sin(orbitAzimuth),Math.cos(orbitAzimuth));
+ orbitElevation=clamp(orbitElevation+(e.clientY-orbitLastY)*.005,.13,1.30);
+ orbitLastX=e.clientX;orbitLastY=e.clientY;
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])viewSurface.addEventListener(event,e=>endOrbit(e.pointerId));
+bindTap($('camera'),()=>{setView((S.view+1)%4);if(S.view===3)notice('360° · Ziehe über das Gelände, um den Jeep zu drehen.')});
+function panelToggle(button,panel,label){
+ const show=panel.hidden;panel.hidden=!show;button.setAttribute('aria-expanded',String(show));if(label)button.textContent=label+(show?' ▴':' ▾');
+ // Prevent two large overlapping panels from obscuring the vehicle.
+ if(show&&panel===$('monitor-panel')){$('telemetry-panel').hidden=true;$('status-toggle').setAttribute('aria-expanded','false');monitor()}
+ else if(show&&panel===$('telemetry-panel')){$('monitor-panel').hidden=true;$('monitor-open').setAttribute('aria-expanded','false');$('monitor-open').textContent='Offroad ▾'}
+}
+bindTap($('monitor-open'),()=>panelToggle($('monitor-open'),$('monitor-panel'),'Offroad'));
+bindTap($('status-toggle'),()=>panelToggle($('status-toggle'),$('telemetry-panel')));
+bindTap($('monitor-toggle'),()=>{S.monitor=S.monitor==='grip'?'route':S.monitor==='route'?'profile':'grip';$('monitor-toggle').textContent=S.monitor==='grip'?'Route':S.monitor==='route'?'Profil':'Traktion';monitor()});
 $('reset').onclick=()=>{reset();physicsFault=false;paused=false;nextRetry=0;resize(true);resumeLoop()};$('again').onclick=()=>{reset();physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('settings-new-route').onclick=$('new-route').onclick=()=>{$('settings-dialog').hidden=true;reset(true);physicsFault=false;paused=false;nextRetry=0;resumeLoop()};$('recover').onclick=()=>recover();
 $('help').onclick=()=>{paused=true;releaseControls();$('dialog').hidden=false};$('close').onclick=$('start').onclick=()=>{$('dialog').hidden=true;paused=false;try{localStorage.setItem('rubiconHelpSeen','yes')}catch(e){}};
 let rafId=0,lastCallback=performance.now(),renderFailures=0,nextRetry=0,contextLost=false,physicsFault=false;
@@ -710,4 +797,4 @@ if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js',{upd
 updateBtn.onclick=async()=>{if(!remoteVersion&&!waiting){await checkUpdate(true);return;}releaseControls();notice('Update wird geladen …');isReloading=true;if(waiting){waiting.postMessage('SKIP_WAITING')}else{await checkUpdate();if(registration?.waiting)registration.waiting.postMessage('SKIP_WAITING');else if(!registration){location.reload()}else{isReloading=false;notice('Neue Version wird vorbereitet. Bitte gleich erneut tippen.')}}};
 window.addEventListener('online',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});setInterval(checkUpdate,60000);checkUpdate();
 try{if(!localStorage.getItem('rubiconHelpSeen')){$('dialog').hidden=false;paused=true}}catch(e){}
-$('monitor-toggle').textContent=S.monitor==='route'?'Profil':S.monitor==='grip'?'Route':'Traktion';S.wheels=sampleWheels().ws;S.z=sampleWheels().z;cameraAngle=-2.06;syncPrefs();updateUI();resumeLoop();
+$('monitor-toggle').textContent=S.monitor==='route'?'Profil':S.monitor==='grip'?'Route':'Traktion';S.wheels=sampleWheels().ws;S.z=sampleWheels().z;cameraAngle=-2.06;setView(S.view);syncPrefs();updateUI();resumeLoop();
