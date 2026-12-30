@@ -4,6 +4,12 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.3
+
+- Komplett neu konstruiertes, originales JL Unlimited Rubicon-Modell (Vor-Facelift): etwa 3 m Radstand, ca. 4,8 m Länge inkl. Reserverad und ca. 1,87 m Dachhöhe auf ebenem Boden. Proportionen orientieren sich an der serienmäßigen Fahrzeugform; Spurbreite und Reifenkontakte bleiben aus dem Simulationsmodell erhalten.
+- Schmalere, modellierte Motorhaube, schräger Windschutzscheibenrahmen, weiße Türrahmen, echtes separates schwarzes Hardtop, offene Radkästen mit den geraden Rubicon-Fenderkronen, 17-Zoll-artige Felgen, Reifenprofil, detaillierte Front- und Heckgestaltung.
+- Überarbeitetes Profil auch im Standard-Renderer. Kameras, Bedienung und komplette Fahrphysik bleiben unverändert.
+
 ## Version 0.2.2
 
 - Neuer optionaler WebGL2-Renderer, detailreiches originales Wrangler JL Unlimited Modell mit schwarzem Hardtop, vier Türen, Reifenprofil, Felgen, Rundscheinwerfern, Kühlergrill, sichtbaren Achsen und Federn.
