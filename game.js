@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.2.4', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.5', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
@@ -384,6 +384,8 @@ function vehicle(){
  const white='#edf0ed',white2='#f5f7f3',dark='#292e31',window='#304751',trim='#252c2e';
  const shell=v=>carTransform(JL.bodyPoint(v));const B=(x1,x2,y1,y2,z1,z2,c,e=false,mirror=false)=>box(x1,x2,y1,y2,z1,z2,c,v=>carTransform(JL.bodyPoint(v,mirror)),e);
  const P=(p,c,e=true)=>poly(p.map(shell),c,e);
+ const hoodShell=v=>shell(JL.hoodPoint(v));const HP=(p,c,e=true)=>poly(p.map(hoodShell),c,e);
+ const HB=(x1,x2,y1,y2,z1,z2,c,e=false)=>box(x1,x2,y1,y2,z1,z2,c,hoodShell,e);
  // Low-poly reflection of the JL's revised silhouette; independently
  // rendered when WebGL is unavailable. Axles remain the simulation's.
  B(-2.10,1.96,-.54,.54,-.27,-.10,'#343a3b');
@@ -391,8 +393,8 @@ function vehicle(){
  B(-2.12,-.91,-.76,.76,.19,.43,white,true);
  const station=[[.60,.775,.52],[1.10,.70,.51],[1.75,.65,.48],[1.94,.645,.44]];
  for(let i=0;i<station.length-1;i++){const [x0,y0,z0]=station[i],[x1,y1,z1]=station[i+1];
-  P([[x0,-y0+.02,z0],[x1,-y1+.02,z1],[x1,y1-.02,z1],[x0,y0-.02,z0]],white2);
-  for(const s of [-1,1])P([[x0,s*y0,-.08],[x1,s*y1,-.04],[x1,s*y1,z1-.035],[x0,s*y0,z0-.035]],white);
+  HP([[x0,-y0+.02,z0],[x1,-y1+.02,z1],[x1,y1-.02,z1],[x0,y0-.02,z0]],white2);
+  for(const s of [-1,1])HP([[x0,s*y0,-.08],[x1,s*y1,-.04],[x1,s*y1,z1-.035],[x0,s*y0,z0-.035]],white);
  }
  // Slanted front pillar and near-vertical rear of the hardtop.
  const yAt=z=>mix(.795,.748,clamp((z-.44)/.59,0,1));
@@ -416,13 +418,14 @@ function vehicle(){
   for(const front of [true,false]){
    const x=front?1.49:-1.49,outer=front?[[-.80,-.20],[-.58,.13],[-.41,.295],[-.26,.322],[.25,.322],[.42,.294],[.56,.171],[.61,.045]]:[[-.63,-.075],[-.59,.094],[-.43,.235],[-.26,.259],[.24,.259],[.41,.233],[.55,.125],[.72,-.20]];
    const inner=front?[[-.66,-.20],[-.48,.085],[-.34,.20],[-.24,.226],[.22,.226],[.36,.203],[.46,.104],[.52,.012]]:[[-.53,-.075],[-.47,.05],[-.36,.145],[-.23,.179],[.21,.179],[.34,.155],[.46,.069],[.59,-.20]];
+   if(front){for(const p of inner)p[0]=JL.flareOffset(p[0],false);for(const p of outer)p[0]=JL.flareOffset(p[0],true)}
    const pt=(q,y)=>[x+q[0],s*y,q[1]];
    for(let j=0;j<outer.length-1;j++){
     P([pt(inner[j],1.057),pt(inner[j+1],1.057),pt(outer[j+1],1.057),pt(outer[j],1.057)],trim,false);
     P([pt(outer[j],1.057),pt(outer[j+1],1.057),pt(outer[j+1],front?.65:.80),pt(outer[j],front?.65:.80)],dark,false);
    }
   }
-  B(1.91,2.01,s<0?-1.00:.80,s<0?-.80:1.00,.10,.155,'#e1e8e7');
+  B(1.825,1.925,s<0?-1.00:.80,s<0?-.80:1.00,.10,.155,'#e1e8e7');
  }
  P([[.62,-.76,.44],[.62,.76,.44],[.25,.716,1.035],[.25,-.716,1.035]],white,true);
  P([[.589,-.68,.54],[.589,.68,.54],[.31,.64,.954],[.31,-.64,.954]],window,true);
@@ -430,13 +433,14 @@ function vehicle(){
  P([[-2.058,-.65,.55],[-2.058,.65,.55],[-2.003,.63,.94],[-2.003,-.63,.94]],window,true);
  B(-2.01,.27,-.77,.77,1.035,1.094,dark,true);
  // Tapered nose, vertical seven-slot grille and round lights.
- B(1.93,1.96,-.70,.70,-.035,.446,white2,true);
- for(let i=-3;i<=3;i++){const y=i*.102;B(1.962,1.971,y-.036,y+.036,.075,.425,trim,true)}
- for(const y of [-.518,.518]){const c=shell([1.98,y,.285]);cylinder(c,.036,.16,'x','#d6e5e6',false,S.yaw)}
- B(1.90,2.191,-1.062,1.062,-.205,.008,dark,true);
+ HB(1.93,1.96,-.70,.70,-.035,.446,white2,true);
+ for(let i=-3;i<=3;i++){const y=i*.102;HB(1.962,1.971,y-.036,y+.036,.075,.425,trim,true)}
+ for(const y of [-.518,.518]){const c=hoodShell([1.98,y,.285]);cylinder(c,.036,.16,'x','#d6e5e6',false,S.yaw)}
+ B(1.755,2.191,-.65,.65,-.205,.008,dark,true);
+ for(const s of [-1,1])B(1.765,2.165,s<0?-1.062:.65,s<0?-.65:1.062,-.21,.004,dark,true);
  B(-2.33,-2.05,-.96,.96,-.22,.002,dark,true);
  for(const y of [-.76,.76])B(-2.25,-2.12,y-.08,y+.08,.13,.36,'#b7352d',true);
- for(const x of [1.01,1.16])for(const y of [-.41,.41])B(x,x+.09,y-.07,y+.07,.516,.536,'#303b3c');
+ for(const x of [1.01,1.16])for(const y of [-.41,.41])HB(x,x+.09,y-.07,y+.07,.516,.536,'#303b3c');
  // Four independently articulated tire contacts and visible differentials.
  for(const axle of [0,2]){const a=S.wheels[axle],b=S.wheels[axle+1];if(a&&b){const c=[(a.x+b.x)/2,(a.y+b.y)/2,(a.centerZ+b.centerZ)/2];cylinder(c,TRACK,.062,'y','#3a4541',false,S.yaw);box(c[0]-.13,c[0]+.13,c[1]-.13,c[1]+.13,c[2]-(R-JL.groundClearance),c[2]+(R-JL.groundClearance),'#515a55')}}
  for(let i=0;i<4;i++){const w=S.wheels[i];if(!w)continue;cylinder([w.x,w.y,w.centerZ],JL.tireWidth,R,'y','#202b2b',true,S.yaw+(i<2?S.wheelAngle:0),S.wheelSpin[i]||0)}
@@ -483,7 +487,7 @@ function render(){
  vehicle();faces.sort((a,b)=>a.depth-b.depth);
  for(const f of faces){ctx.beginPath();ctx.moveTo(f.p[0][0],f.p[0][1]);for(let i=1;i<f.p.length;i++)ctx.lineTo(f.p[i][0],f.p[i][1]);ctx.closePath();ctx.fillStyle=f.c;ctx.fill();ctx.strokeStyle=f.stroke?'rgba(26,35,33,.25)':f.c;ctx.lineWidth=.65;ctx.stroke();if(f.lines?.length){ctx.strokeStyle=f.contourColor;ctx.lineWidth=1.05;ctx.beginPath();for(const line of f.lines){ctx.moveTo(line[0][0],line[0][1]);ctx.lineTo(line[1][0],line[1][1])}ctx.stroke()}}
  // small, projected hood lettering on the visible side of the body
- const side=Math.sin(cameraAngle-S.yaw)>0?1:-1;const a=project(carTransform(JL.bodyPoint([.825,side*.747,.411]))),b=project(carTransform(JL.bodyPoint([1.69,side*.665,.385])));let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.save();ctx.translate((a[0]+b[0])/2,(a[1]+b[1])/2);if(angle>Math.PI/2||angle<-Math.PI/2)angle+=Math.PI;ctx.rotate(angle);ctx.font='800 '+Math.max(4,cam.scale*.094)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#874c45';ctx.fillText('RUBICON',0,0);ctx.restore();
+ const side=Math.sin(cameraAngle-S.yaw)>0?1:-1;const a=project(carTransform(JL.bodyPoint(JL.hoodPoint([.825,side*.747,.411])))),b=project(carTransform(JL.bodyPoint(JL.hoodPoint([1.69,side*.665,.385]))));let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.save();ctx.translate((a[0]+b[0])/2,(a[1]+b[1])/2);if(angle>Math.PI/2||angle<-Math.PI/2)angle+=Math.PI;ctx.rotate(angle);ctx.font='800 '+Math.max(4,cam.scale*.094)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#874c45';ctx.fillText('RUBICON',0,0);ctx.restore();
 }
 function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.font='15px system-ui';c.textAlign='center';
  if(S.monitor==='grip'){

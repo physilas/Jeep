@@ -4,6 +4,10 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.5 – Motorhaube und Frontprofil
+
+Die Motorhaube und der Kühlergrill wurden nach dem [Seitenprofil eines serienmäßigen JL](https://www.alexandersmotorgroup.co.uk/jeep/new-cars/wrangler/) neu proportioniert. Die aus dem 3D-Mesh gemessene Distanz zwischen Windlauf und Kühlergrill beträgt rund 1,20 m (fotobasierte Näherung, kein Herstellermaß). Beide Renderer verwenden dieselbe verkürzte Haubengeometrie und angepasste vordere Kotflügel. Die Außenmaße, Achspositionen und Fahrphysik bleiben unverändert.
+
 ## Version 0.2.4 – Maßkalibrierung
 
 Referenz ist der europäische **Jeep Wrangler Unlimited JL Rubicon 2.0 T-GDI, Vor-Facelift, Hardtop**. Die Herstellerwerte stammen aus dem [technischen Datenblatt FCA Deutschland, 05.01.2021](https://www.media.stellantis.com/uploads/de/model-document/210105_j_wrangler_jl_td-5ff588986ab60.pdf) und dem [europäischen Fahrerhandbuch 2019, S. 238](https://aftersales.fiat.com/eLumData/EN/57/685_WRANGLERJL/57_685_WRANGLERJL_19A.JL.926_EN_01_02.19_L_LG/57_685_WRANGLERJL_19A.JL.926_EN_01_02.19_L_LG.pdf#page=240). Die Breite inkl. Spiegel ist mit [ADAC 2.130 mm](https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/jeep/wrangler/jl/329448/) kalibriert.

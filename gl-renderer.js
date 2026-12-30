@@ -121,7 +121,7 @@ const RubiconGL=(()=>{
  // calibrated to the EU 3.008 m wheelbase and 255/75 R17 tires. The
  // native shell coordinates are transformed to the dimensions in vehicle-spec.js.
  function jlMesh(){
-  const mirrorRanges=[];const m=new Mesh(),white='#f3f4f3',shade='#e5e9e9',black='#22272a',flare='#292e31',rubber='#171c20',glass='#263b46';
+  const mirrorRanges=[],hoodRanges=[];const m=new Mesh(),white='#f3f4f3',shade='#e5e9e9',black='#22272a',flare='#292e31',rubber='#171c20',glass='#263b46';
   const rounded=(c,d,r,col=white,mat=M.paint)=>m.rounded(c,d,r,col,mat);
   const box=(c,d,col=black,mat=M.plastic)=>m.box(c,d,col,mat);
   const face=(p,c,mat,n)=>m.face(p,c,mat,n);
@@ -170,6 +170,7 @@ const RubiconGL=(()=>{
   panel([[-2.15,-.70,-.06],[-2.15,.70,-.06],[-2.15,.70,.40],[-2.15,-.70,.40]],white,M.paint,[-1,0,0]);
   // Rounded front bonnet. Lower engine sides are narrower than the doors;
   // the exposed fenders widen over them, just like a real JL.
+  const hoodStart=m.vertices.length;
   const nose=[ [.58,.775,-.17,.515],[.69,.757,-.16,.525],[.85,.72,-.12,.523],[1.08,.693,-.09,.510],[1.52,.671,-.04,.494],[1.78,.656,-.025,.472],[1.91,.646,-.035,.446],[1.95,.635,-.035,.408] ];
   const hoodSec=([x,y,b,t])=>[[x,-y+.035,b],[x,-y,b+.06],[x,-y,t-.09],[x,-y+.025,t-.044],[x,-y+.12,t-.008],[x,-y*.64,t+.011],[x,0,t+.021],[x,y*.64,t+.011],[x,y-.12,t-.008],[x,y-.025,t-.044],[x,y,t-.09],[x,y,b+.06],[x,y-.035,b]];
   const hsecs=nose.map(hoodSec);
@@ -179,7 +180,9 @@ const RubiconGL=(()=>{
   // Front fascia's actual width flares locally around the headlamps.
   const grilleMap=([y,z])=>[1.952+(z-.24)*.027,y,z];
   const frontShape=[[-.704,-.025],[.704,-.025],[.711,.30],[.683,.437],[.604,.482],[-.604,.482],[-.683,.437],[-.711,.30]];
+  const fasciaStart=m.vertices.length;
   poly2(frontShape,grilleMap,white,M.paint,[1,0,0],.035);
+  const fasciaEnd=m.vertices.length;
   for(const s of [-1,1]){
    // Hood split line and power-dome contour.
    const edgepts=[[.70,s*.739,.483],[.94,s*.689,.492],[1.36,s*.651,.472],[1.78,s*.626,.449],[1.91,s*.618,.411]];
@@ -202,6 +205,7 @@ const RubiconGL=(()=>{
     x-=s*.123;
    }
   }
+  hoodRanges.push([hoodStart,m.vertices.length]);
   // Cabin coordinates match the JL silhouette: near vertical rear, a gently
   // raked A-pillar, narrow roof and wider beltline; no protruding cuboid.
   const cabin=[
@@ -283,6 +287,7 @@ const RubiconGL=(()=>{
       [[-.53,-.075],[-.47,.05],[-.36,.145],[-.23,.179],[.21,.179],[.34,.155],[.46,.069],[.55,-.094],[.59,-.20]];
     const O=front?[[-.80,-.20],[-.58,.133],[-.41,.295],[-.26,.322],[.25,.322],[.42,.294],[.56,.171],[.61,.045],[.61,-.025]]:
       [[-.63,-.075],[-.59,.094],[-.43,.235],[-.26,.259],[.24,.259],[.41,.233],[.55,.125],[.67,-.056],[.72,-.20]];
+    if(front){for(const p of I)p[0]=JL.flareOffset(p[0],false);for(const p of O)p[0]=JL.flareOffset(p[0],true)}
     // Smooth only the transitions along the arch; broad top of each flare
     // remains flat like a molded factory fender rather than a round tube.
     const inner=roundPath([...I, [I.at(-1)[0],-.39],[I[0][0],-.39]],.037,4).slice(0,I.length*5);
@@ -305,9 +310,9 @@ const RubiconGL=(()=>{
     }
    }
    // Front fender daytime running light and orange turn indicator.
-   rounded([1.943,s*.895,.120],[.108,.242,.067],.017,'#181e22',M.plastic);
-   rounded([1.968,s*.857,.133],[.075,.155,.040],.009,'#e4ecea',M.lamp);
-   rounded([1.974,s*.978,.132],[.075,.082,.043],.011,'#df9435',M.lamp);
+   rounded([1.858,s*.895,.120],[.108,.242,.067],.017,'#181e22',M.plastic);
+   rounded([1.883,s*.857,.133],[.075,.155,.040],.009,'#e4ecea',M.lamp);
+   rounded([1.889,s*.978,.132],[.075,.082,.043],.011,'#df9435',M.lamp);
   }
   // Windshield inset into the slanted white frame, not laid over a vertical
   // block. Edges narrow with the trapezoid, clearly visible from the front.
@@ -318,6 +323,7 @@ const RubiconGL=(()=>{
    ribbon([[s*.08,.55],[s*.65,.593]],p=>wmap(p,.021),.018,'#181e20');
    ribbon([[s*.21,.551],[s*.49,.57]],p=>wmap(p,.024),.023,'#20272a');
   }
+  const lightsStart=m.vertices.length;
   // Seven JL grille slots: black recesses, narrow surround and mesh center.
   for(let j=-3;j<=3;j++){
    const xx=j*.102,outer=[[xx-.033,.075],[xx+.033,.075],[xx+.041,.425],[xx-.041,.425]],inner=[[xx-.022,.093],[xx+.022,.093],[xx+.028,.407],[xx-.028,.407]];
@@ -333,15 +339,17 @@ const RubiconGL=(()=>{
    m.revolve([[.035,0],[.035,.073],[.044,.073],[.044,0]],'#c5d6d9',M.lamp,32,center,'x');
    rounded([2.004,s*.518,.285],[.012,.265,.027],.006,'#e2eeee',M.lamp);
   }
+  hoodRanges.push([lightsStart,m.vertices.length]);
   // The standard Rubicon front bumper sits ahead/below the grille with
   // chamfered wing ends, fog lamps and red recovery points.
-  rounded([2.0335,0,-.101],[.315,1.30,.208],.046,'#242b2e',M.plastic);
+  rounded([1.825,0,-.052],[.14,1.30,.12],.02,black,M.plastic);
+  rounded([1.9785,0,-.101],[.425,1.30,.208],.046,'#242b2e',M.plastic);
   for(const s of [-1,1]){
-   rounded([2.014,s*.802,-.102],[.303,.414,.213],.057,'#30383a',M.plastic);
+   rounded([1.9655,s*.802,-.102],[.400,.414,.213],.057,'#30383a',M.plastic);
    rounded([2.161,s*.731,-.099],[.027,.286,.149],.016,'#171e20',M.plastic);
    m.revolve([[-.008,0],[-.008,.061],[.012,.061],[.012,0]],'#c2d1d2',M.lamp,32,[2.179,s*.73,-.100],'x');
    // Red steel tow hook, cast shape with a real opening.
-   const p=[2.033,s*.365,.043];m.revolve([[-.025,.043],[-.025,.075],[.025,.075],[.025,.043]],'#a92e27',M.red,30,p,'y');
+   const p=[1.985,s*.365,.043];m.revolve([[-.025,.043],[-.025,.075],[.025,.075],[.025,.043]],'#a92e27',M.red,30,p,'y');
   }
   rounded([2.114,0,-.076],[.135,.80,.113],.025,'#353c3e',M.plastic);
   // Tailgate and rear body: upright wrapped tail lamps and a broad rear
@@ -364,9 +372,11 @@ const RubiconGL=(()=>{
   rounded([-2.235,0,.385],[.215,.39,.33],.035,black,M.plastic);
   rounded([-2.212,0,.805],[.10,.21,.068],.018,'#a72e29',M.red);
   m.mirrorRanges=mirrorRanges;
+  m.fasciaRange=[fasciaStart,fasciaEnd];
   for(let i=0;i<m.vertices.length;i+=10){
-   const v=m.vertices,p=v.slice(i,i+3),mirror=mirrorRanges.some(([a,b])=>i>=a&&i<b),d=JL.bodyJacobian(p,mirror);
-   const mapped=JL.bodyPoint(p,mirror),normal=unit([v[i+3]/d[0],v[i+4]/d[1],v[i+5]/d[2]]);
+   const v=m.vertices,p=v.slice(i,i+3),mirror=mirrorRanges.some(([a,b])=>i>=a&&i<b),hood=hoodRanges.some(([a,b])=>i>=a&&i<b),q=hood?JL.hoodPoint(p):p,d=JL.bodyJacobian(q,mirror);
+   if(hood&&p[0]>JL.hoodAnchor)d[0]*=JL.hoodSlope;
+   const mapped=JL.bodyPoint(q,mirror),normal=unit([v[i+3]/d[0],v[i+4]/d[1],v[i+5]/d[2]]);
    for(let j=0;j<3;j++){v[i+j]=mapped[j];v[i+3+j]=normal[j]}
   }
   return m;

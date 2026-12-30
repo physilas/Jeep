@@ -18,6 +18,13 @@ const RubiconSpec=(()=>{
  const sx=wheelbase/2.98,frontStart=2.0,frontEnd=2.191,frontSlope=(frontExtent-frontStart*sx)/(frontEnd-frontStart);
  const outerY=.80,ySlope=(width/2-outerY)/(1.062-outerY),mirrorSlope=(mirrorWidth/2-outerY)/(1.052-outerY);
  const roofStart=.44,roofSlope=(height-bodyDatum-roofStart)/(1.101-roofStart);
+ // Photo-based longitudinal refinement of the hood/grille; the seat cabin
+ // and the physical front axle stay put. Not a factory bonnet measurement.
+ const hoodAnchor=.62,hoodSlope=.885;
+ const hoodX=x=>x<=hoodAnchor?x:hoodAnchor+(x-hoodAnchor)*hoodSlope;
+ const hoodPoint=([x,y,z])=>[hoodX(x),y,z];
+ // Keep the rear half of each front flare fixed and trim forward reach.
+ const flareOffset=(offset,outer)=>offset<=0?offset:offset*(outer?.80:.90);
  function bodyPoint([x,y,z],mirror=false){
   const a=Math.abs(y),ys=mirror?mirrorSlope:ySlope;
   return [x>frontStart?frontStart*sx+(x-frontStart)*frontSlope:x*sx,
@@ -25,6 +32,6 @@ const RubiconSpec=(()=>{
           z>roofStart?roofStart+(z-roofStart)*roofSlope:z];
  }
  function bodyJacobian([x,y,z],mirror=false){return [x>frontStart?frontSlope:sx,Math.abs(y)>outerY?(mirror?mirrorSlope:ySlope):1,z>roofStart?roofSlope:1]}
- return Object.freeze({length,width,height,wheelbase,track,mirrorWidth,tireWidth,aspectRatio,rimDiameter,tireRadius,groundClearance,bodyDatum,halfWheelbase,halfTrack,frontExtent,rearExtent,frontOverhang,rearOverhang,spareX,spareZ,bodyPoint,bodyJacobian});
+ return Object.freeze({length,width,height,wheelbase,track,mirrorWidth,tireWidth,aspectRatio,rimDiameter,tireRadius,groundClearance,bodyDatum,halfWheelbase,halfTrack,frontExtent,rearExtent,frontOverhang,rearOverhang,spareX,spareZ,bodyPoint,bodyJacobian,hoodAnchor,hoodSlope,hoodX,hoodPoint,flareOffset});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=RubiconSpec;
