@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.2.1', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.2', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const wheelPos=[[1.49,-.86],[1.49,.86],[-1.49,-.86],[-1.49,.86]];
@@ -17,8 +17,8 @@ function makeCourse(seed){
 let course=makeCourse(routeSeed);
 const mudRuts=new Map();
 
-const prefs={steering:'arrows',throttle:'slider'};
-try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle}catch(e){}
+const prefs={steering:'arrows',throttle:'slider',graphics:'auto'};
+try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle;if(['auto','detail','classic'].includes(saved.graphics))prefs.graphics=saved.graphics}catch(e){}
 const input={gas:0,wheel:0,gasPointer:null,wheelPointer:null,wheelPrevAngle:0,wheelRotation:0};
 const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
 let width=1,height=1,dpr=1,cameraAngle=0,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
@@ -422,6 +422,27 @@ function background(){const grd=ctx.createLinearGradient(0,0,0,height);grd.addCo
  ctx.fillStyle='#84978f';ctx.beginPath();ctx.moveTo(0,height*.31);for(let i=0;i<=12;i++){const x=i*width/12;ctx.lineTo(x,height*(.20+.075*Math.sin(i*1.55+1)+.035*Math.cos(i*2.4)))}ctx.lineTo(width,height*.64);ctx.lineTo(0,height*.64);ctx.fill();
  ctx.fillStyle='#a5af99';ctx.beginPath();ctx.moveTo(0,height*.39);for(let i=0;i<=15;i++)ctx.lineTo(i*width/15,height*(.33+.045*Math.sin(i*1.3+2)+.025*Math.cos(i*2.7)));ctx.lineTo(width,height*.68);ctx.lineTo(0,height*.68);ctx.fill();
 }
+// The original Canvas renderer remains as an automatic safety net. The GPU
+// canvas is separate so losing a graphics context can never halt simulation.
+const glCanvas=$('scene-gl');
+let gpu=null,gpuFailed=false,gpuLost=false,graphicsStatus='Standardgrafik';
+function clearGPU(){
+ if(gpu){try{gpu.dispose()}catch(e){}gpu=null}
+ gpuFailed=false;graphicsStatus='Standardgrafik';
+}
+function fallbackGPU(){glCanvas.hidden=true;canvas.style.visibility='visible'}
+function tryGPU(){
+ if(prefs.graphics==='classic'||gpuFailed||gpuLost||typeof RubiconGL==='undefined'){fallbackGPU();return false}
+ try{
+   if(!gpu)gpu=RubiconGL.create(glCanvas);
+   const world={terrain,surface,mudness,finish:FINISH,seed:routeSeed,ruts:mudRuts};
+   const result=gpu.render(world,S,cam,width,height,prefs.graphics,devicePixelRatio||1);
+   glCanvas.hidden=false;canvas.style.visibility='hidden';
+   graphicsStatus='WebGL · '+result.ratio.toFixed(1)+'× · '+result.fps+' FPS';return true
+ }catch(e){console.warn('WebGL-Fallback',e);gpuFailed=true;graphicsStatus='Standardgrafik (WebGL nicht verfügbar)';fallbackGPU();return false}
+}
+glCanvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gpuLost=true;gpu=null;graphicsStatus='WebGL wird wiederhergestellt';fallbackGPU()});
+glCanvas.addEventListener('webglcontextrestored',()=>{gpuLost=false;gpuFailed=false;gpu=null});
 function render(){
  camX=mix(camX,S.x,.13);camY=mix(camY,S.y,.13);camZ=mix(camZ,terrain(S.x,S.y),.1);
  let desired=S.view===0?-.97:S.view===1?-Math.PI/2+.03:-.16; // camera angle relative to vehicle: side/back, chase, side
@@ -430,6 +451,7 @@ function render(){
  let elevation=S.view===1?.86:S.view===2?.40:.56;const c=Math.cos(cameraAngle),s=Math.sin(cameraAngle),h=Math.cos(elevation),v=Math.sin(elevation);
  cam.toward=[c*h,s*h,v];cam.right=[-s,c,0];cam.up=[-c*v,-s*v,h];
  cam.target=[camX+Math.cos(S.yaw)*2.9,camY+Math.sin(S.yaw)*2.9,camZ+.32];cam.scale=Math.min(width/(width<height?13.5:16.5),height/7.7)*(S.view===1?.91:1.07);
+ if(tryGPU())return;
  background();faces=[];terrainMesh();
  // shadow follows terrain beneath vehicle
  const shadow=[];for(let i=0;i<20;i++){const t=i*2*Math.PI/20,[x,y]=coordinates(2.2*Math.cos(t),.95*Math.sin(t));shadow.push([x,y,terrain(x,y)+.017])}poly(shadow,'#777765',false,false);
@@ -498,6 +520,7 @@ function updateUI(){
  $('pressure-open').textContent='Reifen '+S.pressure.toFixed(1).replace('.',',')+' bar';
  $('pressure-value').textContent=S.pressure.toFixed(1).replace('.',',')+' bar';
  $('pressure-slider').value=String(S.pressure);$('pressure-slider').disabled=Math.abs(S.velocity)>.25;
+ $('graphics-status').textContent=graphicsStatus;
  $('pressure-note').textContent=Math.abs(S.velocity)>.25?'Zum Einstellen erst anhalten.':'Weniger Druck: mehr Traktion im Schlamm, mehr Verschleiß auf Hartboden. (Spielmodell)';
  $('route-number').textContent='ROUTE '+routeSeed;
  $('recover').hidden=!S.stuck&&!S.tipped;
@@ -592,7 +615,7 @@ function syncPrefs(){
  document.querySelectorAll('[data-pref]').forEach(b=>{const selected=prefs[b.dataset.pref]===b.dataset.value;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected))});
  try{localStorage.setItem('rubiconControls',JSON.stringify(prefs))}catch(e){}
 }
-document.querySelectorAll('[data-pref]').forEach(b=>b.onclick=()=>{releaseControls();prefs[b.dataset.pref]=b.dataset.value;syncPrefs()});
+document.querySelectorAll('[data-pref]').forEach(b=>b.onclick=()=>{releaseControls();prefs[b.dataset.pref]=b.dataset.value;if(b.dataset.pref==='graphics'){if(b.dataset.value==='classic'){fallbackGPU();graphicsStatus='Standardgrafik'}else if(gpuFailed){clearGPU()}}syncPrefs()});
 $('pressure-slider').oninput=e=>{if(Math.abs(S.velocity)>.25)return;S.pressure=clamp(Number(e.target.value)||2.2,1.1,2.6);updateUI()};
  $('pressure-open').onclick=$('settings').onclick=()=>{paused=true;releaseControls();$('settings-dialog').hidden=false;updateUI()};
 $('settings-close').onclick=$('settings-done').onclick=()=>{$('settings-dialog').hidden=true;paused=false};
@@ -609,6 +632,7 @@ let rafId=0,lastCallback=performance.now(),renderFailures=0,nextRetry=0,contextL
 /* Independent, resilient simulation and graphics. Schedule the successor first,
    so even a Safari canvas exception cannot permanently strand the game. */
 function fallbackRender(){
+ fallbackGPU();
  if(!ctx||ctx.isContextLost?.())return;
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#48574e';ctx.fillRect(0,0,width,height);
  const scale=Math.min(width/12,height/16),cx=width/2,cy=height*.65;
@@ -629,7 +653,7 @@ function frame(t){
   if(!paused){let n=Math.max(1,Math.ceil(dt/.012));for(let i=0;i<n;i++)step(dt/n)}else if(!S.wheels.length){S.wheels=sampleWheels().ws}
  }catch(e){if(!physicsFault){console.error('Simulation error',e);physicsFault=true;paused=true;releaseControls();notice('Simulation angehalten. Bitte Parcours neu starten.');}}
  try{
-  if(contextLost||!ctx||ctx.isContextLost?.())throw Error('Canvas-Kontext verloren');
+  if((prefs.graphics==='classic'||gpuFailed||gpuLost||typeof RubiconGL==='undefined')&&(contextLost||!ctx||ctx.isContextLost?.()))throw Error('Canvas-Kontext verloren');
   if(t>=nextRetry){render();renderFailures=0;nextRetry=0;$('render-warning').hidden=true}else fallbackRender();
  }catch(e){
   if(renderFailures===0)console.warn('Graphics recovery',e);
@@ -643,7 +667,7 @@ canvas.addEventListener('contextrestored',()=>{contextLost=false;nextRetry=0;ren
 window.addEventListener('pageshow',()=>{nextRetry=0;resumeLoop()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){nextRetry=0;resumeLoop()}});
 setInterval(()=>{if(!document.hidden&&performance.now()-lastCallback>1500)resumeLoop()},1000);
-$('render-recover').onclick=()=>{try{contextLost=false;resize(true);nextRetry=0;resumeLoop()}catch(e){notice('Bitte die App einmal schließen und erneut öffnen.')}};
+$('render-recover').onclick=()=>{try{contextLost=false;if(gpuFailed)clearGPU();resize(true);nextRetry=0;resumeLoop()}catch(e){notice('Bitte die App einmal schließen und erneut öffnen.')}};
 
 // update installation: monitor the version source and SW state independently.
 let registration=null,waiting=null,isReloading=false,remoteVersion=null;

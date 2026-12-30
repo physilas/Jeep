@@ -4,6 +4,13 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.2
+
+- Neuer optionaler WebGL2-Renderer, detailreiches originales Wrangler JL Unlimited Modell mit schwarzem Hardtop, vier Türen, Reifenprofil, Felgen, Rundscheinwerfern, Kühlergrill, sichtbaren Achsen und Federn.
+- Gelände mit feineren Höhenabstufungen, Beleuchtung und Echtzeitschatten, prozeduralen Oberflächen, Schlammspuren, Steinen, Gras und Bäumen. Höhe und Reifenkontakt beruhen weiterhin auf demselben Physikmodell.
+- Grafikeinstellungen Auto (adaptive Auflösung), Detail (höhere Auflösung) und Standard (bisheriger Renderer). Bei fehlendem oder verlorenem WebGL-Kontext kann die Simulation auf Standardgrafik weiterlaufen.
+- Keine externen Modelle oder Laufzeit-Abhängigkeiten; die bisherigen Fahrmechaniken bleiben unverändert.
+
 ## Version 0.2.1
 
 - Neue natürliche, trockene Felskehre mit geometrischen Felswänden: fester Untergrund und kleine Kurvenradien machen offene Achsen und 2H vorteilhaft. Keine Tore und keine künstliche Fahrmodus-Pflicht.
@@ -36,4 +43,4 @@ Auf dem iPhone: In Safari öffnen, Teilen → Zum Home-Bildschirm.
 
 `node tests/physics.cjs` prüft Felskontakt ohne dominante Vollgasstrategie, Ausrollen, Bremsen, Lenkungsrichtung, Moduswechsel, Antriebsverspannung, Schlamm-Eingraben und Wiederbefreiung, Kippen und Bergung eine natürliche Felskehre im direkten Vergleich von 2H, 4L offen und 4L voll gesperrt, die Wirkung des Stabilisators, einen realen Traktionsvorteil der Achssperren bei Verschränkung sowie vier vollständig befahrbare Routen.
 
-`node tests/controls-render.cjs` prüft Eingaben, Reifendruck, Moduswechsel, alle drei Monitoransichten, Renderer an den Hindernissen und Wiederherstellung nach einem künstlichen Render-Fehler (DOM/Canvas-Mock).
+`node tests/controls-render.cjs` prüft Eingaben, Reifendruck, Moduswechsel, alle drei Monitoransichten, Renderer an den Hindernissen und Wiederherstellung nach einem künstlichen Render-Fehler (DOM/Canvas-Mock). Prüft auch WebGL-Moduswahl und automatischen Rückfall bei Kontextverlust.

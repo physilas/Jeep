@@ -40,3 +40,13 @@
 /* V0.2.1: meaningful traction/steering feedback. */
 #drive-info.steer-loss{color:#f2b778}
 #sway-label{font:inherit}
+
+/* The standard canvas remains in the layout for reliable viewport measurements.
+   GPU canvas paints over it, beneath all of the existing HUD controls. */
+#scene-gl{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#scene-gl[hidden]{display:none!important}
+.telemetry,.monitor,.view-button,.hint,.notice,.recover-button{z-index:1}
+.render-warning{z-index:3}
+.graphic-setting{align-items:flex-start;flex-direction:column;gap:7px}
+.graphic-setting .setting-options{width:100%;justify-content:stretch;display:flex}
+.graphic-setting .setting-options button{flex:1}
