@@ -92,3 +92,10 @@
  .monitor{width:118px;top:4px;right:5px;max-height:calc(100% - 8px)}.telemetry{top:4px;left:5px}
 }
 .view-toolbar .view-button.free-view{border-color:#b4c89d;background:#405345;color:#eef6e6}
+
+/* V0.2.7: compact zoom control outside the drivable scene. */
+.zoom-controls{flex-shrink:0;display:flex;align-items:center;gap:3px}
+.zoom-controls button{min-width:31px;height:34px;padding:0 6px;font-size:19px;line-height:1;font-weight:650;background:#283831;border-color:#53675d}
+.zoom-controls button:disabled{opacity:.40}
+@media(max-width:600px) and (orientation:portrait){.view-toolbar{gap:5px}.zoom-controls{gap:3px}.zoom-controls button{min-width:30px;height:33px;padding:0 5px}}
+@media(max-height:500px) and (orientation:landscape){.zoom-controls button{min-width:28px;height:28px;font-size:17px}}

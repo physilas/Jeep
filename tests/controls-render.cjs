@@ -5,7 +5,7 @@ const ids={};for(const m of html.matchAll(/id="([^"]+)"/g))ids[m[1]]=element(m[1
 for(const id of ['monitor-panel','telemetry-panel'])ids[id].hidden=true;
 const holds=['left','right','gas','brake'].map(x=>element('hold-'+x,{hold:x}));const drives=['2H','4H','4L'].map(x=>element('drive-'+x,{drive:x}));const choices=['arrows','wheel','slider','button'].map(x=>element('pref-'+x,{pref:(x==='wheel'||x==='arrows')?'steering':'throttle',value:x}));
 const document={hidden:false,getElementById:id=>{if(!ids[id])throw Error('Missing id: '+id);return ids[id]},querySelectorAll:s=>s==='[data-hold]'?holds:s==='[data-drive]'?drives:s==='[data-pref]'?choices:[],querySelector:s=>holds.find(b=>s.includes('"'+b.dataset.hold+'"')),addEventListener(k,f){(handlers[k]??=[]).push(f)}};
-let rafRequests=0;const scope={RubiconSpec:require('../vehicle-spec.js'),document,performance:{now:()=>0},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},navigator:{},ResizeObserver:class{observe(){}},devicePixelRatio:1,fetch:async()=>({ok:true,json:async()=>({version:'0.2.6'})}),setTimeout:()=>0,clearTimeout(){},setInterval(){},requestAnimationFrame(){return ++rafRequests},cancelAnimationFrame(){},console,assert};
+let rafRequests=0;const scope={RubiconSpec:require('../vehicle-spec.js'),document,performance:{now:()=>0},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},navigator:{},ResizeObserver:class{observe(){}},devicePixelRatio:1,fetch:async()=>({ok:true,json:async()=>({version:'0.2.7'})}),setTimeout:()=>0,clearTimeout(){},setInterval(){},requestAnimationFrame(){return ++rafRequests},cancelAnimationFrame(){},console,assert};
 vm.createContext(scope);
 vm.runInContext(fs.readFileSync(require('path').join(__dirname,'..','game.js'),'utf8')+`
  assert(!document.getElementById('gas-slider').hidden);
@@ -55,6 +55,27 @@ vm.runInContext(fs.readFileSync(require('path').join(__dirname,'..','game.js'),'
  // All four sides and above view use the actual render pipeline and maintain a finite projection.
  for(const a of [-Math.PI,-Math.PI/2,0,Math.PI/2,Math.PI]){orbitAzimuth=a;cameraAngle=S.yaw+a;render();assert(cam.toward.every(Number.isFinite)&&faces.length>30)}
  tap($('camera'),32);assert(S.view===0);
+ // Pinch changes only zoom in a fixed view; lifting one finger must not
+ // make the camera orbit and a concurrent brake remains held.
+ setZoom(1);const originalAngle=orbitAzimuth;
+ brakeButton.fire('pointerdown',{pointerId:40,pointerType:'touch'});
+ viewSurface.fire('pointerdown',{pointerId:41,clientX:80,clientY:120,target:canvas});
+ viewSurface.fire('pointerdown',{pointerId:42,clientX:280,clientY:120,target:canvas});
+ viewSurface.fire('pointermove',{pointerId:42,clientX:200,clientY:120});
+ assert(Math.abs(prefs.zoom-.60)<.01&&S.view===0&&keys.brake&&Math.abs(orbitAzimuth-originalAngle)<.001);
+ viewSurface.fire('pointerup',{pointerId:42});
+ viewSurface.fire('pointermove',{pointerId:41,clientX:120,clientY:140});
+ assert(S.view===0&&Math.abs(prefs.zoom-.60)<.01&&keys.brake);
+ viewSurface.fire('pointerup',{pointerId:41});
+ assert(viewPointers.size===0&&!pinchLocked&&JSON.parse(localStorage.getItem('rubiconControls')).zoom<.61);
+ brakeButton.fire('pointerup',{pointerId:40});assert(!keys.brake);
+ tap($('zoom-out'),43);assert(prefs.zoom===ZOOM_MIN&&$('zoom-out').disabled);
+ const oldZoom=prefs.zoom;tap($('zoom-in'),44);assert(prefs.zoom>oldZoom&&!$('zoom-out').disabled);
+ setZoom(10);assert(prefs.zoom===ZOOM_MAX&&$('zoom-in').disabled);
+ setZoom(ZOOM_MIN);cameraZoom=ZOOM_MIN;render();const zoomedOut=cam.scale;setZoom(1);cameraZoom=1;render();assert(cam.scale>zoomedOut*1.8);
+ viewSurface.fire('wheel',{deltaY:100});assert(prefs.zoom<1);setZoom(1);cameraZoom=1;
+ console.log('Pinch, +/- and wheel zoom, persistence, independent brake and no accidental orbit passed');
+
  console.log('Non-primary touch gear and drivetrain switches with friction brake, pending/cancel direction, independent HUD and free 360 camera passed');
   console.log('DOM wiring, pressure, braking mode shift, vertical throttle and rotating wheel passed');
  for(const x of [2,10,17,24,27,35,41,49,60,67,72,80,85,91]){S.x=x;S.y=.43;S.yaw=.3;const v=sampleWheels();S.wheels=v.ws;S.z=v.z;S.pitch=v.p;S.roll=v.roll;camX=x;camY=S.y;camZ=terrain(S.x,S.y);render();assert(faces.length>30)}

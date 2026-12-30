@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='0.2.6', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.7', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
 const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
@@ -18,12 +18,14 @@ function makeCourse(seed){
 let course=makeCourse(routeSeed);
 const mudRuts=new Map();
 
-const prefs={steering:'arrows',throttle:'slider',graphics:'auto'};
-try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle;if(['auto','detail','classic'].includes(saved.graphics))prefs.graphics=saved.graphics}catch(e){}
+const ZOOM_MIN=.52,ZOOM_MAX=1.35;
+const prefs={steering:'arrows',throttle:'slider',graphics:'auto',zoom:1};
+try{const saved=JSON.parse(localStorage.getItem('rubiconControls')||'{}');if(['arrows','wheel'].includes(saved.steering))prefs.steering=saved.steering;if(['slider','button'].includes(saved.throttle))prefs.throttle=saved.throttle;if(['auto','detail','classic'].includes(saved.graphics))prefs.graphics=saved.graphics;if(typeof saved.zoom==='number'&&Number.isFinite(saved.zoom))prefs.zoom=clamp(saved.zoom,ZOOM_MIN,ZOOM_MAX)}catch(e){}
+const viewPointers=new Map();let pinchDistance=0,pinchLocked=false;
 const input={gas:0,wheel:0,gasPointer:null,wheelPointer:null,wheelPrevAngle:0,wheelRotation:0};
 const holdPointers=new Map();
 const S={x:1.9,y:0,yaw:0,velocity:0,pitch:0,roll:0,z:.9,gas:0,steer:0,drive:'2H',rear:false,front:false,sway:false,direction:1,view:0,monitor:'route',wheels:[],elapsed:0,finish:false,started:false,travel:0,maxProgress:0,rotation:0,bind:0,wear:0,actualSteer:0,wheelAngle:0,turnLoss:0,scrub:0,lateral:0,sideLoad:0,wind:{center:0,front:0,rear:0},damage:{center:0,front:0,rear:0,tires:0},failed:{center:false,front:false,rear:false},rpm:700,contact:0,contactKind:'body',clearance:.40,sink:0,tipRisk:0,tipTime:0,tipped:false,stuckTime:0,stuck:false,lateralV:0,recoveries:0,checkpoint:1.9,checkpointY:0,checkpointYaw:0,pendingDrive:null,pendingDirection:null,pressure:2.2,bite:0,bodyDamage:0,slip:0,wheelSpin:[0,0,0,0]};
-let width=1,height=1,dpr=1,cameraAngle=-2.06,cameraElevation=.56,orbitAzimuth=-2.06,orbitElevation=.56,orbitPointer=null,orbitLastX=0,orbitLastY=0,orbitStartX=0,orbitStartY=0,orbitMoved=false,cameraLead=1.15,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
+let width=1,height=1,dpr=1,cameraAngle=-2.06,cameraElevation=.56,orbitAzimuth=-2.06,orbitElevation=.56,orbitPointer=null,orbitLastX=0,orbitLastY=0,orbitStartX=0,orbitStartY=0,orbitMoved=false,cameraLead=1.15,cameraZoom=prefs.zoom,noticeTimer, paused=false, last=performance.now(), uiLast=0, camX=1.9,camY=0,camZ=0, motorAudio=null;
 const g=(x,c,w)=>Math.exp(-(((x-c)/w)**2)), sm=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 function band(x,a,b,c,d){return sm(a,b,x)*(1-sm(c,d,x))}
 function mudness(x,y){
@@ -373,9 +375,9 @@ function makeTerrainFace(verts,type,cx,cy){
  }
  return {verts,color:shade(base,lighting+noise),lines,contourColor:type==='mud'?'rgba(226,194,147,.42)':'rgba(59,51,43,.48)'};
 }
-function tile(ix,iy){
- const key=ix+':'+iy;if(terrainCache.has(key))return terrainCache.get(key);
- const d=terrainStep,x=ix*d,y=iy*d,p=[[x,y,terrain(x,y)],[x+d,y,terrain(x+d,y)],[x+d,y+d,terrain(x+d,y+d)],[x,y+d,terrain(x,y+d)]],type=surface(x+d/2,y+d/2);
+function tile(ix,iy,d=terrainStep){
+ const key=d+':'+ix+':'+iy;if(terrainCache.has(key))return terrainCache.get(key);
+ const x=ix*d,y=iy*d,p=[[x,y,terrain(x,y)],[x+d,y,terrain(x+d,y)],[x+d,y+d,terrain(x+d,y+d)],[x,y+d,terrain(x,y+d)]],type=surface(x+d/2,y+d/2);
  const result=[makeTerrainFace([p[0],p[1],p[2]],type,x+d/2,y+d/2),makeTerrainFace([p[0],p[2],p[3]],type,x+d/2,y+d/2)];terrainCache.set(key,result);return result;
 }
 function emitTerrain(f){
@@ -383,8 +385,14 @@ function emitTerrain(f){
  faces.push({p,depth:(p[0][2]+p[1][2]+p[2][2])/3,c:f.color,stroke:false,lines:f.lines.map(line=>line.map(project)),contourColor:f.contourColor});
 }
 function terrainMesh(){
- const d=terrainStep,x0=Math.max(-7,S.x-11),x1=Math.min(FINISH+12,S.x+21);
- for(let ix=Math.floor(x0/d);ix<Math.ceil(x1/d);ix++)for(let iy=-12;iy<12;iy++)for(const f of tile(ix,iy))emitTerrain(f);
+ const d=terrainStep,extra=Math.max(0,1/cameraZoom-1),back=11+extra*18,ahead=21+extra*15;
+ const x0=S.x-back,x1=S.x+ahead;
+ // Keep the drivable course at its original resolution, but extend the
+ // surrounding ground at a coarser resolution when zoomed out.
+ const first=2*Math.floor(x0/(2*d)),end=2*Math.ceil(x1/(2*d));
+ for(let ix=first;ix<end;ix++)for(let iy=-12;iy<12;iy++)for(const f of tile(ix,iy))emitTerrain(f);
+ const shoulders=Math.ceil(6+extra*10);
+ for(let ix=first/2;ix<end/2;ix++)for(let iy=-shoulders;iy<shoulders;iy++)if(iy< -6||iy>=6)for(const f of tile(ix,iy,2*d))emitTerrain(f);
  // Distinct white edge lines indicate firm hard ground; rock and mud are unmarked.
  for(const [a,b] of [[-2,6],[86.6,FINISH+3]]){for(let x=Math.max(a,Math.floor(S.x-12));x<Math.min(b,S.x+19);x+=1){for(const y of [-4.43,4.43]){const xx=Math.min(x+1,b),w=.035;poly([[x,y-w,terrain(x,y-w)+.018],[xx,y-w,terrain(xx,y-w)+.018],[xx,y+w,terrain(xx,y+w)+.018],[x,y+w,terrain(x,y+w)+.018]],'#deded0',false,false)}}}
  // markers, roadside rocks and shrubs, distributed deterministically.
@@ -499,10 +507,11 @@ function render(){
  cameraElevation=mix(cameraElevation,desiredElevation,orbitPointer!==null?.45:.13);
  const c=Math.cos(cameraAngle),s=Math.sin(cameraAngle),h=Math.cos(cameraElevation),v=Math.sin(cameraElevation);
  cam.toward=[c*h,s*h,v];cam.right=[-s,c,0];cam.up=[-c*v,-s*v,h];
- cameraLead=mix(cameraLead,free?0:S.view===1?1.8:1.15,.12);
+ cameraZoom=mix(cameraZoom,prefs.zoom,viewPointers.size===2?.55:.18);
+ cameraLead=mix(cameraLead,free?0:(S.view===1?1.8:1.15)/Math.sqrt(cameraZoom),.12);
  cam.target=[camX+Math.cos(S.yaw)*cameraLead,camY+Math.sin(S.yaw)*cameraLead,camZ+(free?.90:.63)];
  // More Jeep, less unused landscape. Preserve space around the four wheels.
- cam.scale=Math.min(width/(width<height*1.35?(free?6.6:9.6):(free?8.8:12.0)),height/(free?5.6:S.view===1?6.6:5.7));
+ cam.scale=Math.min(width/(width<height*1.35?(free?6.6:9.6):(free?8.8:12.0)),height/(free?5.6:S.view===1?6.6:5.7))*cameraZoom;
  if(tryGPU())return;
  background();faces=[];terrainMesh();
  // shadow follows terrain beneath vehicle
@@ -631,7 +640,7 @@ function releaseWheel(){
 function releaseControls(){
  for(const [b,id] of holdPointers){holdPointers.delete(b);if(b.hasPointerCapture?.(id))try{b.releasePointerCapture(id)}catch(e){}}
  for(const k in keys)setHold(k,false);releaseGas();releaseWheel();
- if(orbitPointer!==null)endOrbit(orbitPointer);S.gas=0;
+ clearViewPointers();S.gas=0;
 }
 for(const b of document.querySelectorAll('[data-hold]')){
  const k=b.dataset.hold;
@@ -712,18 +721,48 @@ function setView(next){
  if(next===3&&S.view!==3){orbitAzimuth=cameraAngle-S.yaw;orbitElevation=cameraElevation}
  S.view=next;$('camera').querySelector('span').textContent=['Schräg','Hinten','Seite','360°'][next];$('camera').classList.toggle('free-view',next===3);
 }
+function setZoom(value,save=false){
+ if(!Number.isFinite(value))return;
+ prefs.zoom=clamp(value,ZOOM_MIN,ZOOM_MAX);
+ $('zoom-out').disabled=prefs.zoom<=ZOOM_MIN+.001;
+ $('zoom-in').disabled=prefs.zoom>=ZOOM_MAX-.001;
+ if(save){try{localStorage.setItem('rubiconControls',JSON.stringify(prefs))}catch(e){}}
+}
+function sceneDistance(){
+ const [a,b]=viewPointers.values();return a&&b?Math.max(8,Math.hypot(a.x-b.x,a.y-b.y)):0;
+}
 function endOrbit(id){
- if(id!==orbitPointer)return;
- orbitPointer=null;viewSurface.classList.remove('orbit-dragging');
+ if(!viewPointers.has(id))return;
+ viewPointers.delete(id);
+ if(id===orbitPointer)orbitPointer=null;
  if(viewSurface.hasPointerCapture?.(id))try{viewSurface.releasePointerCapture(id)}catch(e){}
+ if(viewPointers.size===0){
+  if(pinchLocked)setZoom(prefs.zoom,true);
+  pinchLocked=false;pinchDistance=0;orbitPointer=null;viewSurface.classList.remove('orbit-dragging')
+ }else{pinchDistance=0}
+}
+function clearViewPointers(){
+ for(const id of [...viewPointers.keys()])endOrbit(id);
+ pinchLocked=false;pinchDistance=0;orbitPointer=null;
 }
 viewSurface.addEventListener('pointerdown',e=>{
- if(orbitPointer!==null||(e.button!==undefined&&e.button!==0)||!(e.target===viewSurface||e.target===canvas||e.target===glCanvas))return;
- e.preventDefault();orbitPointer=e.pointerId;orbitStartX=orbitLastX=e.clientX;orbitStartY=orbitLastY=e.clientY;orbitMoved=false;
- viewSurface.setPointerCapture?.(orbitPointer);
+ if(viewPointers.size>=2||viewPointers.has(e.pointerId)||(e.button!==undefined&&e.button!==0)||!(e.target===viewSurface||e.target===canvas||e.target===glCanvas))return;
+ // Only fingers originating in the scene participate. The brake, wheel
+ // and throttle use independent pointers and never become zoom fingers.
+ e.preventDefault();viewPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ viewSurface.setPointerCapture?.(e.pointerId);
+ if(viewPointers.size===2){pinchLocked=true;pinchDistance=sceneDistance();orbitPointer=null;viewSurface.classList.remove('orbit-dragging');return}
+ if(!pinchLocked){orbitPointer=e.pointerId;orbitStartX=orbitLastX=e.clientX;orbitStartY=orbitLastY=e.clientY;orbitMoved=false}
 });
 viewSurface.addEventListener('pointermove',e=>{
- if(e.pointerId!==orbitPointer)return;e.preventDefault();
+ if(!viewPointers.has(e.pointerId))return;e.preventDefault();
+ viewPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(viewPointers.size===2){
+  const distance=sceneDistance();if(pinchDistance>0)setZoom(prefs.zoom*distance/pinchDistance);pinchDistance=distance;return
+ }
+ // Once a pinch has occurred, wait for both fingers to lift; otherwise
+ // the remaining finger would unexpectedly rotate the view.
+ if(pinchLocked||e.pointerId!==orbitPointer)return;
  if(!orbitMoved&&Math.hypot(e.clientX-orbitStartX,e.clientY-orbitStartY)<5)return;
  if(!orbitMoved){orbitMoved=true;setView(3);viewSurface.classList.add('orbit-dragging')}
  orbitAzimuth-= (e.clientX-orbitLastX)*Math.PI*2/Math.max(260,width);
@@ -732,7 +771,10 @@ viewSurface.addEventListener('pointermove',e=>{
  orbitLastX=e.clientX;orbitLastY=e.clientY;
 });
 for(const event of ['pointerup','pointercancel','lostpointercapture'])viewSurface.addEventListener(event,e=>endOrbit(e.pointerId));
-bindTap($('camera'),()=>{setView((S.view+1)%4);if(S.view===3)notice('360° · Ziehe über das Gelände, um den Jeep zu drehen.')});
+viewSurface.addEventListener('wheel',e=>{if(!Number.isFinite(e.deltaY))return;e.preventDefault();setZoom(prefs.zoom*Math.exp(-clamp(e.deltaY,-150,150)*.002),true)},{passive:false});
+bindTap($('zoom-out'),()=>setZoom(prefs.zoom/1.23,true));
+bindTap($('zoom-in'),()=>setZoom(prefs.zoom*1.23,true));
+bindTap($('camera'),()=>{setView((S.view+1)%4);if(S.view===3)notice('360° · Ziehen zum Drehen, zwei Finger zum Zoomen.')});
 function panelToggle(button,panel,label){
  const show=panel.hidden;panel.hidden=!show;button.setAttribute('aria-expanded',String(show));if(label)button.textContent=label+(show?' ▴':' ▾');
  // Prevent two large overlapping panels from obscuring the vehicle.
@@ -797,4 +839,4 @@ if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js',{upd
 updateBtn.onclick=async()=>{if(!remoteVersion&&!waiting){await checkUpdate(true);return;}releaseControls();notice('Update wird geladen …');isReloading=true;if(waiting){waiting.postMessage('SKIP_WAITING')}else{await checkUpdate();if(registration?.waiting)registration.waiting.postMessage('SKIP_WAITING');else if(!registration){location.reload()}else{isReloading=false;notice('Neue Version wird vorbereitet. Bitte gleich erneut tippen.')}}};
 window.addEventListener('online',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});setInterval(checkUpdate,60000);checkUpdate();
 try{if(!localStorage.getItem('rubiconHelpSeen')){$('dialog').hidden=false;paused=true}}catch(e){}
-$('monitor-toggle').textContent=S.monitor==='route'?'Profil':S.monitor==='grip'?'Route':'Traktion';S.wheels=sampleWheels().ws;S.z=sampleWheels().z;cameraAngle=-2.06;setView(S.view);syncPrefs();updateUI();resumeLoop();
+$('monitor-toggle').textContent=S.monitor==='route'?'Profil':S.monitor==='grip'?'Route':'Traktion';S.wheels=sampleWheels().ws;S.z=sampleWheels().z;cameraAngle=-2.06;setView(S.view);setZoom(prefs.zoom);syncPrefs();updateUI();resumeLoop();

@@ -399,9 +399,11 @@ const RubiconGL=(()=>{
  }
  function terrainChunk(world,index){
   const m=new Mesh(),x0=index*10,dx=.25,N=40,ys=[];
+  for(let y=-42;y<-22;y+=2)ys.push(y);
   for(let y=-22;y<-7;y+=1)ys.push(y);
   for(let i=0;i<=56;i++)ys.push(-7+i*.25);
   for(let y=8;y<=22;y+=1)ys.push(y);
+  for(let y=24;y<=42;y+=2)ys.push(y);
   const nx=N+1,ny=ys.length,heights=[];
   for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)heights.push(land(world,x0+i*dx,ys[j]));
   const H=(i,j)=>heights[clamp(j,0,ny-1)*nx+clamp(i,0,N)];
@@ -578,7 +580,8 @@ const RubiconGL=(()=>{
    const vp=ortho(cam.right,cam.up,cam.toward,cam.target,range,hhWorld,55,-.10);
    const light=unit([-.58,-.54,.90]),lr=unit(cross([0,0,1],light)),lu=unit(cross(light,lr)),lp=ortho(lr,lu,light,cam.target,19,19,32);
    const visible=[],carModel=modelBody(s),meshes=[{mesh:body,model:carModel},{mesh:wheel,model:product(carModel,spareMount)}];
-   for(let i=Math.floor((s.x-24)/10);i<=Math.floor((s.x+28)/10);i++){const q=chunk(world,i);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
+   const reach=Math.min(54,Math.max(28,range+hhWorld/Math.max(.26,cam.toward[2])+5));
+   for(let i=Math.floor((cam.target[0]-reach)/10);i<=Math.floor((cam.target[0]+reach)/10);i++){const q=chunk(world,i);visible.push({mesh:q.ground,model:identity},{mesh:q.scenery,model:identity})}
    for(let i=0;i<4;i++){const q=s.wheels[i];if(!q)continue;
      const wm=product(translate([q.x,q.y,q.centerZ]),product(rz(s.yaw+(i<2?s.wheelAngle:0)),ry(-(s.wheelSpin[i]||0))));meshes.push({mesh:wheel,model:wm});
      const top=transform(carModel,[q.a,q.b*.77,.03]),bottom=[q.x,q.y,q.centerZ];meshes.push({mesh:shock,model:basisY(bottom,top)},{mesh:spring,model:basisY(mixVector(bottom,top,.08),mixVector(bottom,top,.94))});

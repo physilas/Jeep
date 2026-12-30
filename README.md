@@ -4,6 +4,12 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.7 – Kamerazoom
+
+- In allen Kameramodi per Zwei-Finger-Geste oder mit den Plus-/Minus-Tasten zoomen (Mausrad auf Desktop). Der gewählte Zoom bleibt auch beim Wechsel der Kamera und nach einem Neustart der App erhalten.
+- Zwei Finger in der Szene ändern nur den Zoom. Ein Finger rotiert wie bisher; Bremse, Gas und Lenkrad bleiben unabhängige Eingaben. Das Gelände wird bei weiter herausgezoomter Kamera im Canvas-Fallback und im WebGL-Renderer erweitert.
+- Zoombereich 0,52–1,35 der ursprünglichen Ansicht; Fahrphysik und Fahrzeugmodell unverändert.
+
 ## Version 0.2.6 – Freie Sicht und Mehrfinger-Bedienung
 
 - Kompakte Instrumentenleiste und Tipp zum Ein-/Ausblenden von Offroad-Monitor und Detailstatus; Kamerataste und Streckenhinweise außerhalb des Geländebildes.
