@@ -4,6 +4,7 @@
  */
 'use strict';
 const RubiconGL=(()=>{
+ const JL=typeof module!=='undefined'&&module.exports?require('./vehicle-spec.js'):RubiconSpec;
  const PI=Math.PI,TAU=PI*2,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),mix=(a,b,t)=>a+(b-a)*t;
  const sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
  const sub=(a,b)=>a.map((v,i)=>v-b[i]),add=(a,b)=>a.map((v,i)=>v+b[i]),mul=(a,n)=>a.map(v=>v*n);
@@ -98,14 +99,29 @@ const RubiconGL=(()=>{
    for(let i=0;i<32;i++){const a=i/32*TAU,b=(i+1)/32*TAU;m.face([[0,y+side*.009,0],p(.067,a,.009),p(.067,b,.009)],'#666f73',M.metal,[0,side,0])}
    for(let i=0;i<5;i++){const a=i*TAU/5,p=[.043*Math.cos(a),y+side*.017,.043*Math.sin(a)];m.revolve([[-.007,0],[-.007,.010],[.007,.010],[.007,0]],'#b8c2c3',M.metal,12,p)}
   }
+  // The maximum tire radius includes the tread lugs. The rim still has
+  // its 17-inch bead-seat radius; the rest of the tire is calibrated around
+  // that circle. Keep the lug nuts and rim recessed inside the sidewall.
+  let maxRadius=0,maxRubberY=0,maxRimY=0;
+  for(let i=0;i<m.vertices.length;i+=10){const v=m.vertices,ty=v[i+9]===M.rubber;
+   if(ty){maxRadius=Math.max(maxRadius,Math.hypot(v[i],v[i+2]));maxRubberY=Math.max(maxRubberY,Math.abs(v[i+1]))}
+   else maxRimY=Math.max(maxRimY,Math.abs(v[i+1]));
+  }
+  const bead=JL.rimDiameter/2,sidewallScale=(JL.tireRadius-bead)/(maxRadius-bead);
+  for(let i=0;i<m.vertices.length;i+=10){const v=m.vertices,ty=v[i+9]===M.rubber,r=Math.hypot(v[i],v[i+2]);
+   const rs=ty&&r>bead?(bead+(r-bead)*sidewallScale)/r:1;
+   const ys=ty?(JL.tireWidth/2)/maxRubberY:.110/maxRimY;
+   v[i]*=rs;v[i+1]*=ys;v[i+2]*=rs;
+   const n=unit([v[i+3]/rs,v[i+4]/ys,v[i+5]/rs]);for(let k=0;k<3;k++)v[i+3+k]=n[k];
+  }
   return m;
  }
  const glyphs={R:[[[.12,.10],[.12,.90],[.62,.90],[.84,.77],[.84,.58],[.62,.47],[.12,.47]],[[.48,.47],[.87,.10]]],U:[[[.13,.91],[.13,.24],[.28,.10],[.69,.10],[.84,.24],[.84,.91]]],B:[[[.12,.10],[.12,.9],[.62,.9],[.82,.77],[.82,.63],[.62,.50],[.12,.50]],[[.62,.50],[.85,.37],[.85,.22],[.66,.10],[.12,.10]]],I:[[[.12,.9],[.88,.9]],[[.5,.9],[.5,.10]],[[.12,.10],[.88,.10]]],C:[[[.88,.89],[.28,.89],[.12,.73],[.12,.25],[.28,.10],[.88,.10]]],O:[[[.31,.10],[.12,.25],[.12,.74],[.30,.90],[.70,.90],[.88,.74],[.88,.25],[.70,.10],[.31,.10]]],N:[[[.12,.10],[.12,.90],[.88,.10],[.88,.90]]]};
  // Model based on the pre-facelift four-door JL, sized against the vehicle's
- // simulated 2.98 m wheelbase and 0.83 m tire diameter. All dimensions below
- // are relative to the sprung body's datum (0.775 m above level ground).
+ // calibrated to the EU 3.008 m wheelbase and 255/75 R17 tires. The
+ // native shell coordinates are transformed to the dimensions in vehicle-spec.js.
  function jlMesh(){
-  const m=new Mesh(),white='#f3f4f3',shade='#e5e9e9',black='#22272a',flare='#292e31',rubber='#171c20',glass='#263b46';
+  const mirrorRanges=[];const m=new Mesh(),white='#f3f4f3',shade='#e5e9e9',black='#22272a',flare='#292e31',rubber='#171c20',glass='#263b46';
   const rounded=(c,d,r,col=white,mat=M.paint)=>m.rounded(c,d,r,col,mat);
   const box=(c,d,col=black,mat=M.plastic)=>m.box(c,d,col,mat);
   const face=(p,c,mat,n)=>m.face(p,c,mat,n);
@@ -251,9 +267,11 @@ const RubiconGL=(()=>{
    }
    rounded([-.21,s*.858,-.237],[1.46,.14,.087],.022,'#22282b',M.plastic);
    // Mirror on the cowl, realistically set below and outside the A-pillar.
+   const mirrorStart=m.vertices.length;
    rounded([.522,s*.831,.551],[.135,.19,.075],.022,black,M.plastic);
    rounded([.500,s*.958,.620],[.167,.188,.192],.034,'#252b2d',M.plastic);
    rounded([.410,s*.958,.623],[.014,.146,.146],.006,'#8d9fa7',M.glass);
+   mirrorRanges.push([mirrorStart,m.vertices.length]);
    // Round fuel filler on the left rear quarter, small Trail Rated emblem.
    if(s>0)m.revolve([[.813,.0],[.813,.073],[.832,.073],[.832,.0]],'#262d2f',M.plastic,32,[-1.94,0,.345]);
    m.revolve([[s*.796-.010,0],[s*.796-.010,.043],[s*.796+.010,.043],[s*.796+.010,0]],'#9c4137',M.red,28,[.628,0,.333]);
@@ -317,7 +335,7 @@ const RubiconGL=(()=>{
   }
   // The standard Rubicon front bumper sits ahead/below the grille with
   // chamfered wing ends, fog lamps and red recovery points.
-  rounded([2.025,0,-.101],[.315,1.65,.208],.046,'#242b2e',M.plastic);
+  rounded([2.0335,0,-.101],[.315,1.30,.208],.046,'#242b2e',M.plastic);
   for(const s of [-1,1]){
    rounded([2.014,s*.802,-.102],[.303,.414,.213],.057,'#30383a',M.plastic);
    rounded([2.161,s*.731,-.099],[.027,.286,.149],.016,'#171e20',M.plastic);
@@ -345,8 +363,15 @@ const RubiconGL=(()=>{
   rounded([-2.264,-.58,-.06],[.013,.27,.092],.004,'#dfe5e1',M.paint);
   rounded([-2.235,0,.385],[.215,.39,.33],.035,black,M.plastic);
   rounded([-2.212,0,.805],[.10,.21,.068],.018,'#a72e29',M.red);
+  m.mirrorRanges=mirrorRanges;
+  for(let i=0;i<m.vertices.length;i+=10){
+   const v=m.vertices,p=v.slice(i,i+3),mirror=mirrorRanges.some(([a,b])=>i>=a&&i<b),d=JL.bodyJacobian(p,mirror);
+   const mapped=JL.bodyPoint(p,mirror),normal=unit([v[i+3]/d[0],v[i+4]/d[1],v[i+5]/d[2]]);
+   for(let j=0;j<3;j++){v[i+j]=mapped[j];v[i+3+j]=normal[j]}
+  }
   return m;
  }
+ function differentialMesh(){const m=new Mesh();m.rounded([0,0,0],[.31,.27,2*(JL.tireRadius-JL.groundClearance)],.080,'#485254',M.metal);return m}
  function cylinderUnit(r,col,mat=M.metal){const m=new Mesh();m.revolve([[-.5,0],[-.5,r],[.5,r],[.5,0]],col,mat,20);return m}
  function springUnit(){const m=new Mesh(),N=60,turns=5,rr=.084,wire=.015;const ids=[];
   for(let i=0;i<=N;i++){const a=turns*TAU*i/N,y=i/N-.5;for(let j=0;j<8;j++){const b=j*TAU/8,n=[Math.cos(a)*Math.cos(b),Math.sin(b),Math.sin(a)*Math.cos(b)];ids.push(m.v([(rr+wire*Math.cos(b))*Math.cos(a),y+wire*Math.sin(b),(rr+wire*Math.cos(b))*Math.sin(a)],n,rgba('#6f7776'),M.metal))}}
@@ -509,8 +534,8 @@ const RubiconGL=(()=>{
   }
   function free(m){if(!m)return;gl.deleteVertexArray(m.vao);gl.deleteBuffer(m.vb);gl.deleteBuffer(m.ib)}
   const body=upload(jlMesh()),wheel=upload(wheelMesh()),axle=upload(cylinderUnit(.067,'#303a3a')),shock=upload(cylinderUnit(.041,'#878e8a')),spring=upload(springUnit());
-  const diffMesh=new Mesh();diffMesh.rounded([0,0,0],[.31,.27,.25],.080,'#485254',M.metal);const differential=upload(diffMesh);
-  const spareMount=product(translate([-2.435,0,.39]),rz(PI/2));
+  const differential=upload(differentialMesh());
+  const spareMount=product(translate([JL.spareX,0,JL.spareZ]),rz(PI/2));
   const chunks=new Map();let seed=null,rutMesh=null,rutSignature='',frameNo=0;
   let ratio=1.65,mean=16.7,lastTime=0,lastResize=0,shadowEnabled=true;
   const shadowSize=1024,shadowTex=gl.createTexture(),shadowFbo=gl.createFramebuffer();
@@ -570,6 +595,6 @@ const RubiconGL=(()=>{
   return {render,dispose};
  }
  const mixVector=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
- return {create,geometry:{jlMesh,wheelMesh,terrainChunk,sceneryChunk,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
+ return {create,geometry:{jlMesh,wheelMesh,differentialMesh,terrainChunk,sceneryChunk,modelBody,ortho},shaders:{MAIN_VS,MAIN_FS,DEPTH_VS,DEPTH_FS,SKY_VS,SKY_FS}};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=RubiconGL;

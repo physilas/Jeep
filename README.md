@@ -4,6 +4,23 @@ Ein Offroad-Fahrspiel als statische Progressive Web App mit weißem Wrangler, Vi
 
 **Spielen:** https://physilas.github.io/Jeep/
 
+## Version 0.2.4 – Maßkalibrierung
+
+Referenz ist der europäische **Jeep Wrangler Unlimited JL Rubicon 2.0 T-GDI, Vor-Facelift, Hardtop**. Die Herstellerwerte stammen aus dem [technischen Datenblatt FCA Deutschland, 05.01.2021](https://www.media.stellantis.com/uploads/de/model-document/210105_j_wrangler_jl_td-5ff588986ab60.pdf) und dem [europäischen Fahrerhandbuch 2019, S. 238](https://aftersales.fiat.com/eLumData/EN/57/685_WRANGLERJL/57_685_WRANGLERJL_19A.JL.926_EN_01_02.19_L_LG/57_685_WRANGLERJL_19A.JL.926_EN_01_02.19_L_LG.pdf#page=240). Die Breite inkl. Spiegel ist mit [ADAC 2.130 mm](https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/jeep/wrangler/jl/329448/) kalibriert.
+
+| Hauptmaß | 0.2.3 | Referenz und 0.2.4 |
+|---|---:|---:|
+| Radstand | 2.980 mm | 3.008 mm |
+| Spurweite vorn/hinten | 1.720 mm | 1.598 mm |
+| Länge inkl. Reserverad | 4.808 mm | 4.882 mm |
+| Karosseriebreite ohne Spiegel | 2.124 mm | 1.894 mm |
+| Breite inkl. Außenspiegel | ca. 2.124 mm | 2.130 mm |
+| Hardtop-Höhe auf flachem Boden | 1.876 mm | 1.848 mm |
+| Reifen (nominale Geometrie) | 830 mm Durchmesser (Simulation) | 255/75 R17, 814,3 mm Durchmesser |
+| Bodenfreiheit am Differenzial (Grafik) | ca. 290 mm | 252 mm |
+
+Die Hauptmaße werden aus einem gemeinsamen Referenzobjekt in Spielphysik, Standard- und WebGL-Renderer verwendet. Die Hauptabmessungen der WebGL-Geometrie werden in automatischen Tests aus den tatsächlichen Mesh-Vertices nachgemessen. Der EU-spezifische vordere Stoßfänger ist länger; die Aufteilung in vorderen und hinteren Überhang sowie die Formen einzelner Karosserieteile sind angenähert, nicht aus Hersteller-CAD übernommen. Radlast-, Kipp- und Lenkformeln sind unverändert, verwenden jetzt aber den echten Radstand und die echte Spurweite. Die Anzeige „Bauchfrei“ bezieht sich auf das vereinfachte Unterboden-Kontaktmodell, nicht die minimale Gelände-Bodenfreiheit am Achsdifferenzial.
+
 ## Version 0.2.3
 
 - Komplett neu konstruiertes, originales JL Unlimited Rubicon-Modell (Vor-Facelift): etwa 3 m Radstand, ca. 4,8 m Länge inkl. Reserverad und ca. 1,87 m Dachhöhe auf ebenem Boden. Proportionen orientieren sich an der serienmäßigen Fahrzeugform; Spurbreite und Reifenkontakte bleiben aus dem Simulationsmodell erhalten.
@@ -46,6 +63,8 @@ Versionsnummer in `version.json`, `index.html`, `game.js` und Cache-Namen in `sw
 Auf dem iPhone: In Safari öffnen, Teilen → Zum Home-Bildschirm.
 
 ## Tests
+
+`node tests/geometry.cjs` vermisst die fertige Grafikgeometrie gegen die JL-Referenzmaße; prüft insbesondere Gesamtbreite ohne/mit Spiegeln, Gesamtlänge inkl. Reserverad, Dachhöhe und Reifengeometrie.
 
 `node tests/physics.cjs` prüft Felskontakt ohne dominante Vollgasstrategie, Ausrollen, Bremsen, Lenkungsrichtung, Moduswechsel, Antriebsverspannung, Schlamm-Eingraben und Wiederbefreiung, Kippen und Bergung eine natürliche Felskehre im direkten Vergleich von 2H, 4L offen und 4L voll gesperrt, die Wirkung des Stabilisators, einen realen Traktionsvorteil der Achssperren bei Verschränkung sowie vier vollständig befahrbare Routen.
 

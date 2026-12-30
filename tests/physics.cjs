@@ -1,8 +1,9 @@
-const fs=require('fs'),vm=require('vm'),assert=require('assert');let script=fs.readFileSync(require('path').join(__dirname,'..','game.js'),'utf8').split('// 3D world-space')[0];let elem={getContext:()=>({}),textContent:'',hidden:false};const sandbox={document:{getElementById:()=>elem},performance:{now:()=>0},localStorage:{getItem:()=>null,setItem:()=>{}},console,assert};vm.createContext(sandbox);
+const fs=require('fs'),vm=require('vm'),assert=require('assert');let script=fs.readFileSync(require('path').join(__dirname,'..','game.js'),'utf8').split('// 3D world-space')[0];let elem={getContext:()=>({}),textContent:'',hidden:false};const sandbox={RubiconSpec:require('../vehicle-spec.js'),document:{getElementById:()=>elem},performance:{now:()=>0},localStorage:{getItem:()=>null,setItem:()=>{}},console,assert};vm.createContext(sandbox);
 vm.runInContext(script+`
  function releaseControls(){for(const k in keys)keys[k]=false;input.gas=0;input.wheel=0;S.gas=0}
  function notice(){}function updateUI(){}
  const initial=JSON.parse(JSON.stringify(S));
+ assert(Math.abs(wheelPos[0][0]-wheelPos[2][0]-3.008)<1e-8);assert(Math.abs(wheelPos[1][1]-wheelPos[0][1]-1.598)<1e-8);assert(Math.abs(R-.40715)<1e-8);
  function setup(overrides={}){Object.assign(S,JSON.parse(JSON.stringify(initial)),overrides);input.gas=0;input.wheel=0;for(const k in keys)keys[k]=false;prefs.steering='wheel';prefs.throttle='slider';mudRuts.clear();paused=false}
  function run(sec,fn){for(let i=0;i<sec*40;i++){fn?.(i);step(.025);if(S.finish||S.tipped)break}}
  const full={drive:'4L',rear:true,front:true,sway:true};
@@ -39,7 +40,8 @@ vm.runInContext(script+`
  const axle=(w,i,locked)=>locked?w[i].capacity+w[i+1].capacity:2*Math.min(w[i].capacity,w[i+1].capacity);
  const openForce=axle(joined.ws,0,false)+axle(joined.ws,2,false),lockForce=axle(joined.ws,0,true)+axle(joined.ws,2,true);
  assert(lockForce>openForce+2000,'An axle locker must still provide a real traction gain on diagonal terrain');
- setup({x:38,y:.3,drive:'4L',sway:false});const stable=sampleWheels().risk;S.sway=true;const unstable=sampleWheels().risk;
+ // Stock track is narrower: the former y=.3 line now exceeds the rollover limit with either bar state.
+ setup({x:38,y:.5,drive:'4L',sway:false});const stable=sampleWheels().risk;S.sway=true;const unstable=sampleWheels().risk;
  assert(stable<1&&unstable>1,'Connecting the anti-roll bar helps on a particular off-camber line');
  console.log('Articulation, axle locker traction and stabilizer roll moment passed',stable.toFixed(2),unstable.toFixed(2));
  // Identical controller / path on a dry natural curve. No gate logic: progress,

@@ -1,9 +1,10 @@
 'use strict';
-const VERSION='0.2.3', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
+const VERSION='0.2.4', $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), mix=(a,b,t)=>a+(b-a)*t, rad=Math.PI/180;
 const canvas=$('scene'),mc=$('monitor'),mctx=mc.getContext('2d'),keys={left:false,right:false,gas:false,brake:false};
 let ctx=canvas.getContext('2d',{alpha:false});
-const wheelPos=[[1.49,-.86],[1.49,.86],[-1.49,-.86],[-1.49,.86]];
-const R=.415,M=2200,G=9.81,FINISH=92,ROAD_HALF=4.8,TRACK=1.72,CG=.91;
+const JL=RubiconSpec,WB=JL.wheelbase,TRACK=JL.track,HALF_TRACK=JL.halfTrack,HALF_WB=JL.halfWheelbase;
+const wheelPos=[[HALF_WB,-HALF_TRACK],[HALF_WB,HALF_TRACK],[-HALF_WB,-HALF_TRACK],[-HALF_WB,HALF_TRACK]];
+const R=JL.tireRadius,M=2200,G=9.81,FINISH=92,ROAD_HALF=4.8,CG=.91;
 const zones=[{x:0,name:'Anfahrt'},{x:6,name:'Felsgarten'},{x:22,name:'Schlammsenke'},{x:35,name:'Seitenhang'},{x:48,name:'Felsrampe'},{x:66,name:'Felskehre'},{x:86,name:'Ausfahrt'}];
 // The course changes only on "Neue Route". Reset and recovery keep the same geology.
 let routeSeed=1;
@@ -94,11 +95,11 @@ function coordinates(px,py){const c=Math.cos(S.yaw),s=Math.sin(S.yaw);return [S.
 function sampleWheels(){
  const ws=wheelPos.map(([a,b])=>{const [x,y]=coordinates(a,b),sink=rutSink(x,y,a);return {a,b,x,y,sink,firm:firmness(surface(x,y)),h:terrain(x,y)-sink,mu:mu(x,y)*clamp(1-sink*1.1,.48,1)}});
  const f=(ws[0].h+ws[1].h)/2,r=(ws[2].h+ws[3].h)/2,l=(ws[0].h+ws[2].h)/2,rr=(ws[1].h+ws[3].h)/2;
- const mid=(f+r)/2,p=Math.atan2(f-r,2.98),roll=Math.atan2(rr-l,TRACK),travel=S.sway?.39:.22;
+ const mid=(f+r)/2,p=Math.atan2(f-r,WB),roll=Math.atan2(rr-l,TRACK),travel=S.sway?.39:.22;
  // The belly has finite clearance; probe the entire skid plate and both bumpers.
  // A rock supporting the belly takes normal force off the tires.
  let clearance=2,contactGrade=0,contactKind='body';
- for(const a of [-2.16,-1.05,-.52,0,.52,1.05,2.16])for(const b of [-.68,0,.68]){
+ for(const a of [-2.30,-1.05,-.52,0,.52,1.05,2.26])for(const b of [-.68,0,.68]){
    const [x,y]=coordinates(a,b),base=mid+a*Math.tan(p)+b*Math.tan(roll);
    const free=base+(Math.abs(a)>2?.59:.41)-terrain(x,y);
    if(free<clearance){
@@ -120,7 +121,7 @@ function sampleWheels(){
  for(const w of ws){const plane=mid+w.a*Math.tan(p)+w.b*Math.tan(roll);const def=w.h-plane;w.air=def< -travel;w.load=w.air?0:Math.max(.025,(1+def/(travel*.78))*(1-Math.sign(w.b)*lateralTransfer)*(w.a>0?1.06:.94));w.centerZ=Math.max(w.h+R,plane-travel+R);w.def=def;total+=w.load}
  const normal=M*G*Math.max(.15,Math.cos(p)*Math.cos(roll))*(1-support);
  for(const w of ws){w.N=normal*w.load/Math.max(.01,total);w.capacity=w.N*w.mu;w.radius=R*(1-.013*w.N/(M*G/4)+(w.b<0?.0006:-.0006));w.slip=0}
- return {ws,p,roll,rollBias,risk,z:mid+R+.36+depth*.64,clearance,support,contactGrade,contactKind};
+ return {ws,p,roll,rollBias,risk,z:mid+JL.bodyDatum+depth*.64,clearance,support,contactGrade,contactKind};
 }
 function reset(newRoute=false){
  releaseControls();
@@ -186,8 +187,8 @@ function step(dt){
  const authority=1/(1+(four?.24*hard:0)+(rearLock?.72*rearPair:0)+(frontLock?(2.58+.58*S.gas)*frontPair:0)+.34*S.bind);
  S.wheelAngle=.50*S.steer;S.actualSteer=S.wheelAngle*authority;
  S.turnLoss=Math.abs(S.steer)>.09?1-authority:0;
- const curvature=Math.tan(S.actualSteer)/2.98;
-  const rates=ws.map(w=>Math.hypot(1-w.b*curvature,w.a>0?2.98*curvature:0)*R/Math.max(.35,w.radius));
+ const curvature=Math.tan(S.actualSteer)/WB;
+  const rates=ws.map(w=>Math.hypot(1-w.b*curvature,w.a>0?WB*curvature:0)*R/Math.max(.35,w.radius));
  const differences={center:(rates[0]+rates[1]-rates[2]-rates[3])*.5,front:rates[0]-rates[1],rear:rates[2]-rates[3]};
  const locked={center:four,front:frontLock,rear:rearLock};
  // Signed spring windup. Opposite steering or reversing can unwind an axle;
@@ -202,7 +203,7 @@ function step(dt){
  // below requested curvature. That uses traction otherwise available for propulsion.
  const scrub=(frontLock?frontPair*Math.abs(Math.tan(S.wheelAngle)-Math.tan(S.actualSteer)):0)+(rearLock?rearPair*Math.abs(curvature)*TRACK*.30:0);
  S.scrub=clamp(scrub*2.7,0,1);
- S.lateral=S.velocity*S.velocity/2.98*Math.tan(S.actualSteer);
+ S.lateral=S.velocity*S.velocity/WB*Math.tan(S.actualSteer);
   S.tipRisk=wdata.risk;S.sideLoad=clamp(S.tipRisk,0,1);S.contact=wdata.support;S.contactKind=wdata.contactKind;S.clearance=wdata.clearance;S.sink=sink;
  S.pitch=mix(S.pitch,wdata.p,clamp(dt*7,0,1));S.roll=mix(S.roll,wdata.roll+wdata.rollBias,clamp(dt*7,0,1));S.z=mix(S.z,wdata.z,clamp(dt*10,0,1));
  S.tipTime=clamp(S.tipTime+(S.tipRisk>1.015?dt:-dt*2),0,1);
@@ -245,7 +246,7 @@ function step(dt){
  const sideDemand=-G*Math.sin(wdata.roll)-S.lateral;
  const slideAccel=Math.sign(sideDemand)*Math.max(0,Math.abs(sideDemand)-lateralGrip);
  S.lateralV=clamp((S.lateralV+slideAccel*dt)*Math.exp(-dt*(braking?4:1.5)),-1.8,1.8);
- S.yaw+=S.velocity/2.98*Math.tan(S.actualSteer)*dt;
+ S.yaw+=S.velocity/WB*Math.tan(S.actualSteer)*dt;
  S.x+=(Math.cos(S.yaw)*S.velocity-Math.sin(S.yaw)*S.lateralV)*dt;S.y+=(Math.sin(S.yaw)*S.velocity+Math.cos(S.yaw)*S.lateralV)*dt;
  if(Math.abs(S.y)>ROAD_HALF){S.y=clamp(S.y,-ROAD_HALF,ROAD_HALF);S.velocity*=.70;S.lateralV=0}
  if(S.x<-.5){S.x=-.5;S.velocity=0}
@@ -324,7 +325,7 @@ function cylinder(center,length,radius,axis,color,wheel=false,steer=0,rotation=0
  for(let i=0;i<n;i++){let t=i*2*Math.PI/n+rotation; a.push(tr([radius*Math.cos(t),-length/2,radius*Math.sin(t)]));b.push(tr([radius*Math.cos(t),length/2,radius*Math.sin(t)]))}
  for(let i=0;i<n;i++)poly([a[i],a[(i+1)%n],b[(i+1)%n],b[i]],wheel&&i%2===0?'#39403e':color,true);
  poly(a,color,false);poly(b,color,false);
- if(wheel){for(const side of [-1,1]){const cy=side*(length/2+.006);const ring=(r,off=0)=>Array.from({length:n},(_,i)=>tr([r*Math.cos(i*2*Math.PI/n),cy+side*off,r*Math.sin(i*2*Math.PI/n)]));poly(ring(radius*.61),'#929c9b',true);poly(ring(radius*.49,.01),'#303d3f',false);for(let i=0;i<6;i++){let t=i*Math.PI/3+rotation; const pts=[[.16,t-.11],[radius*.55,t-.08],[radius*.55,t+.08],[.16,t+.11]].map(([r,v])=>tr([r*Math.cos(v),cy+side*.014,r*Math.sin(v)]));poly(pts,'#c7cecb',false)} poly(ring(radius*.19,.02),'#a0a9a8',true)}}
+ if(wheel){for(const side of [-1,1]){const cy=side*(length/2+.006);const ring=(r,off=0)=>Array.from({length:n},(_,i)=>tr([r*Math.cos(i*2*Math.PI/n),cy+side*off,r*Math.sin(i*2*Math.PI/n)]));poly(ring(JL.rimDiameter/2+.004),'#929c9b',true);poly(ring(JL.rimDiameter/2-.022,.01),'#303d3f',false);for(let i=0;i<6;i++){let t=i*Math.PI/3+rotation; const pts=[[.06,t-.11],[JL.rimDiameter/2-.012,t-.08],[JL.rimDiameter/2-.012,t+.08],[.06,t+.11]].map(([r,v])=>tr([r*Math.cos(v),cy+side*.014,r*Math.sin(v)]));poly(pts,'#c7cecb',false)} poly(ring(radius*.19,.02),'#a0a9a8',true)}}
 }
 const terrainColors={dirt:'#c09f72',rock:'#aaa69c',mud:'#68503c',road:'#747f80',slab:'#9aaca9'};
 const terrainCache=new Map(),terrainStep=.55,terrainLight=norm([-.85,-.54,1.05]);
@@ -381,8 +382,8 @@ function terrainMesh(){
 function carTransform(v){let [x,y,z]=v;const p=S.pitch,r=S.roll;const zr=z*Math.cos(r)+y*Math.sin(r),yr=y*Math.cos(r)-z*Math.sin(r),xx=x*Math.cos(p)-zr*Math.sin(p),zz=x*Math.sin(p)+zr*Math.cos(p);const c=Math.cos(S.yaw),s=Math.sin(S.yaw);return [S.x+xx*c-yr*s,S.y+xx*s+yr*c,S.z+zz]}
 function vehicle(){
  const white='#edf0ed',white2='#f5f7f3',dark='#292e31',window='#304751',trim='#252c2e';
- const B=(x1,x2,y1,y2,z1,z2,c,e=false)=>box(x1,x2,y1,y2,z1,z2,c,carTransform,e);
- const P=(p,c,e=true)=>poly(p.map(carTransform),c,e);
+ const shell=v=>carTransform(JL.bodyPoint(v));const B=(x1,x2,y1,y2,z1,z2,c,e=false,mirror=false)=>box(x1,x2,y1,y2,z1,z2,c,v=>carTransform(JL.bodyPoint(v,mirror)),e);
+ const P=(p,c,e=true)=>poly(p.map(shell),c,e);
  // Low-poly reflection of the JL's revised silhouette; independently
  // rendered when WebGL is unavailable. Axles remain the simulation's.
  B(-2.10,1.96,-.54,.54,-.27,-.10,'#343a3b');
@@ -410,7 +411,7 @@ function vehicle(){
    for(const z of [-.08,.32])B(hi-.09,hi+.02,area[0],area[1],z,z+.055,'#c8d0ce');
   }
   B(-.92,.55,s<0?- .93:.80,s<0?-.80:.93,-.273,-.193,trim);
-  B(.44,.60,s<0?-1.03:.84,s<0?-.84:1.03,.54,.70,dark,true);
+  B(.44,.60,s<0?-1.052:.84,s<0?-.84:1.052,.54,.70,dark,true,true);
   // Flared wheel arches follow the straight crown and angled shoulders.
   for(const front of [true,false]){
    const x=front?1.49:-1.49,outer=front?[[-.80,-.20],[-.58,.13],[-.41,.295],[-.26,.322],[.25,.322],[.42,.294],[.56,.171],[.61,.045]]:[[-.63,-.075],[-.59,.094],[-.43,.235],[-.26,.259],[.24,.259],[.41,.233],[.55,.125],[.72,-.20]];
@@ -431,15 +432,15 @@ function vehicle(){
  // Tapered nose, vertical seven-slot grille and round lights.
  B(1.93,1.96,-.70,.70,-.035,.446,white2,true);
  for(let i=-3;i<=3;i++){const y=i*.102;B(1.962,1.971,y-.036,y+.036,.075,.425,trim,true)}
- for(const y of [-.518,.518]){const c=carTransform([1.98,y,.285]);cylinder(c,.036,.16,'x','#d6e5e6',false,S.yaw)}
- B(1.90,2.19,-1.01,1.01,-.205,.008,dark,true);
+ for(const y of [-.518,.518]){const c=shell([1.98,y,.285]);cylinder(c,.036,.16,'x','#d6e5e6',false,S.yaw)}
+ B(1.90,2.191,-1.062,1.062,-.205,.008,dark,true);
  B(-2.33,-2.05,-.96,.96,-.22,.002,dark,true);
  for(const y of [-.76,.76])B(-2.25,-2.12,y-.08,y+.08,.13,.36,'#b7352d',true);
  for(const x of [1.01,1.16])for(const y of [-.41,.41])B(x,x+.09,y-.07,y+.07,.516,.536,'#303b3c');
  // Four independently articulated tire contacts and visible differentials.
- for(const axle of [0,2]){const a=S.wheels[axle],b=S.wheels[axle+1];if(a&&b){const c=[(a.x+b.x)/2,(a.y+b.y)/2,(a.centerZ+b.centerZ)/2];cylinder(c,1.69,.062,'y','#3a4541',false,S.yaw);box(c[0]-.13,c[0]+.13,c[1]-.13,c[1]+.13,c[2]-.1,c[2]+.1,'#515a55')}}
- for(let i=0;i<4;i++){const w=S.wheels[i];if(!w)continue;cylinder([w.x,w.y,w.centerZ],.30,R,'y','#202b2b',true,S.yaw+(i<2?S.wheelAngle:0),S.wheelSpin[i]||0)}
- cylinder(carTransform([-2.435,0,.39]),.30,R,'x','#26302f',true,S.yaw,0);
+ for(const axle of [0,2]){const a=S.wheels[axle],b=S.wheels[axle+1];if(a&&b){const c=[(a.x+b.x)/2,(a.y+b.y)/2,(a.centerZ+b.centerZ)/2];cylinder(c,TRACK,.062,'y','#3a4541',false,S.yaw);box(c[0]-.13,c[0]+.13,c[1]-.13,c[1]+.13,c[2]-(R-JL.groundClearance),c[2]+(R-JL.groundClearance),'#515a55')}}
+ for(let i=0;i<4;i++){const w=S.wheels[i];if(!w)continue;cylinder([w.x,w.y,w.centerZ],JL.tireWidth,R,'y','#202b2b',true,S.yaw+(i<2?S.wheelAngle:0),S.wheelSpin[i]||0)}
+ cylinder(carTransform([JL.spareX,0,JL.spareZ]),JL.tireWidth,R,'x','#26302f',true,S.yaw,0);
 }
 function background(){const grd=ctx.createLinearGradient(0,0,0,height);grd.addColorStop(0,'#9fb5bb');grd.addColorStop(.55,'#dfe0c9');grd.addColorStop(1,'#8f9986');ctx.fillStyle=grd;ctx.fillRect(0,0,width,height);
  // subtle distant ridge silhouette
@@ -482,7 +483,7 @@ function render(){
  vehicle();faces.sort((a,b)=>a.depth-b.depth);
  for(const f of faces){ctx.beginPath();ctx.moveTo(f.p[0][0],f.p[0][1]);for(let i=1;i<f.p.length;i++)ctx.lineTo(f.p[i][0],f.p[i][1]);ctx.closePath();ctx.fillStyle=f.c;ctx.fill();ctx.strokeStyle=f.stroke?'rgba(26,35,33,.25)':f.c;ctx.lineWidth=.65;ctx.stroke();if(f.lines?.length){ctx.strokeStyle=f.contourColor;ctx.lineWidth=1.05;ctx.beginPath();for(const line of f.lines){ctx.moveTo(line[0][0],line[0][1]);ctx.lineTo(line[1][0],line[1][1])}ctx.stroke()}}
  // small, projected hood lettering on the visible side of the body
- const side=Math.sin(cameraAngle-S.yaw)>0?1:-1;const a=project(carTransform([.825,side*.747,.411])),b=project(carTransform([1.69,side*.665,.385]));let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.save();ctx.translate((a[0]+b[0])/2,(a[1]+b[1])/2);if(angle>Math.PI/2||angle<-Math.PI/2)angle+=Math.PI;ctx.rotate(angle);ctx.font='800 '+Math.max(4,cam.scale*.094)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#874c45';ctx.fillText('RUBICON',0,0);ctx.restore();
+ const side=Math.sin(cameraAngle-S.yaw)>0?1:-1;const a=project(carTransform(JL.bodyPoint([.825,side*.747,.411]))),b=project(carTransform(JL.bodyPoint([1.69,side*.665,.385])));let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.save();ctx.translate((a[0]+b[0])/2,(a[1]+b[1])/2);if(angle>Math.PI/2||angle<-Math.PI/2)angle+=Math.PI;ctx.rotate(angle);ctx.font='800 '+Math.max(4,cam.scale*.094)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#874c45';ctx.fillText('RUBICON',0,0);ctx.restore();
 }
 function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.font='15px system-ui';c.textAlign='center';
  if(S.monitor==='grip'){
@@ -495,11 +496,11 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
  }else if(S.monitor==='profile'){
  const samples=[];let min=Infinity,max=-Infinity;
  for(let i=0;i<=40;i++){
-  const d=10*i/40+.8,curvature=Math.tan(S.actualSteer)/2.98,theta=curvature*d;
+  const d=10*i/40+.8,curvature=Math.tan(S.actualSteer)/WB,theta=curvature*d;
   const forward=Math.abs(curvature)<.001?d:Math.sin(theta)/curvature,side=Math.abs(curvature)<.001?0:(1-Math.cos(theta))/curvature;
   const [x,y]=coordinates(forward,side);
   const c=Math.cos(S.yaw+theta),sn=Math.sin(S.yaw+theta);
-  let left=terrain(x-sn*.86,y+c*.86),right=terrain(x+sn*.86,y-c*.86);samples.push([i,left,right]);min=Math.min(min,left,right);max=Math.max(max,left,right)
+  let left=terrain(x-sn*HALF_TRACK,y+c*HALF_TRACK),right=terrain(x+sn*HALF_TRACK,y-c*HALF_TRACK);samples.push([i,left,right]);min=Math.min(min,left,right);max=Math.max(max,left,right)
  }
  const span=Math.max(.65,max-min+.2),bottom=H-28,top=22;const Y=z=>bottom-(z-min+.1)/span*(bottom-top),X=i=>22+i/40*(W-34);
  c.fillStyle='#283631';c.fillRect(0,0,W,H);c.font='11px system-ui';c.fillStyle='#d5dfd3';c.textAlign='left';c.fillText('Höhe · 10 m voraus',10,14);
@@ -515,8 +516,8 @@ function monitor(){const c=mctx,W=mc.width,H=mc.height;c.clearRect(0,0,W,H);c.fo
    c.fillRect(cx-(a+.45)*scale,cy-l*scale,6.4,6.4)}
  // Predicted left and right tire lines follow the actual steering curvature.
  c.strokeStyle=S.turnLoss>.35?'#f0b970':'#e7e8d2';c.lineWidth=1.8;c.setLineDash([6,4]);
- const curvature=Math.tan(S.actualSteer)/2.98;
- for(const b of [-.86,.86]){c.beginPath();for(let i=0;i<=30;i++){const d=1.49+i*.28,theta=curvature*d;
+ const curvature=Math.tan(S.actualSteer)/WB;
+ for(const b of [-HALF_TRACK,HALF_TRACK]){c.beginPath();for(let i=0;i<=30;i++){const d=HALF_WB+i*.28,theta=curvature*d;
  const long=Math.abs(curvature)<.001?d:Math.sin(theta)/curvature,side=Math.abs(curvature)<.001?0:(1-Math.cos(theta))/curvature;
  const px=cx-(side+b*Math.cos(theta))*scale,py=cy-(long-b*Math.sin(theta))*scale;i?c.lineTo(px,py):c.moveTo(px,py)}c.stroke()}c.setLineDash([]);
  c.fillStyle='#e9eee1';c.beginPath();c.roundRect(cx-14,cy-14,28,40,4);c.fill();c.fillStyle='#38453f';c.fillRect(cx-10,cy-7,20,20);c.fillStyle='#f0f3db';c.beginPath();c.moveTo(cx,cy-32);c.lineTo(cx-7,cy-20);c.lineTo(cx+7,cy-20);c.closePath();c.fill();
@@ -538,7 +539,7 @@ function updateUI(){
  const stress=Math.round(S.bind*100);$('stress-fill').style.width=stress+'%';$('stress-fill').style.background=stress>65?'#d3664d':stress>25?'#e1ac68':'#a4bf89';const dominant=Object.entries(S.wind).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))[0][0];$('stress-text').textContent=stress>4?({center:'VTG',front:'VA',rear:'HA'}[dominant])+' Spannung '+stress+'%':'Keine Verspannung';
  for(const [k,id] of [['center','health-center'],['front','health-front'],['rear','health-rear'],['tires','health-tires']]){const e=$(id);if(e)e.textContent=Math.round((1-S.damage[k])*100)+'%'}
  $('rpm').textContent=S.rpm+' rpm';
- const risk=$('terrain-risk');risk.textContent=S.tipped?'Umgekippt':S.contact>.04?(S.contactKind==='bumper'?'Felskontakt · ':'Aufgesetzt · ')+Math.round(-Math.min(0,S.clearance)*100)+' cm':S.sink>.10?'Einsinken '+Math.round(S.sink*100)+' cm':'Frei '+Math.max(0,Math.round(S.clearance*100))+' cm · '+Math.round(S.roll/rad)+'°';
+ const risk=$('terrain-risk');risk.textContent=S.tipped?'Umgekippt':S.contact>.04?(S.contactKind==='bumper'?'Felskontakt · ':'Aufgesetzt · ')+Math.round(-Math.min(0,S.clearance)*100)+' cm':S.sink>.10?'Einsinken '+Math.round(S.sink*100)+' cm':'Bauchfrei '+Math.max(0,Math.round(S.clearance*100))+' cm · '+Math.round(S.roll/rad)+'°';
  risk.classList.toggle('danger',S.contact>.12||S.tipRisk>.75||S.sink>.20||S.tipped);
  $('health-body').textContent=Math.round((1-S.bodyDamage)*100)+'%';
  $('pressure-open').textContent='Reifen '+S.pressure.toFixed(1).replace('.',',')+' bar';

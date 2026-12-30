@@ -1,20 +1,30 @@
-const assert=require('assert'),{geometry}=require('../gl-renderer.js');
-function checkMesh(mesh,minTriangles){
+const assert=require('assert'),{geometry}=require('../gl-renderer.js'),JL=require('../vehicle-spec.js');
+function checkMesh(mesh,minTriangles=0){
  assert(mesh.vertices.length%10===0);assert(mesh.indices.length%3===0);
  assert(mesh.indices.length/3>minTriangles);assert(mesh.vertices.every(Number.isFinite));
  assert(mesh.indices.every(n=>Number.isInteger(n)&&n>=0&&n<mesh.vertices.length/10));
- const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
- for(let i=0;i<mesh.vertices.length;i+=10)for(let k=0;k<3;k++){
-  lo[k]=Math.min(lo[k],mesh.vertices[i+k]);hi[k]=Math.max(hi[k],mesh.vertices[i+k])
- }
- return {lo,hi};
+ return mesh;
 }
-const body=checkMesh(geometry.jlMesh(),10000),wheel=checkMesh(geometry.wheelMesh(),2000);
-// Conservative bounds including mirrors / fenders and tire lugs. The
-// simulated wheels sit 0.36m below the body datum on a flat track.
-assert(body.hi[2]+.775>1.82&&body.hi[2]+.775<1.92,'JL roof height');
-assert(body.hi[0]-( -2.435+wheel.lo[1])>4.65&&body.hi[0]-( -2.435+wheel.lo[1])<4.90,'JL total length including spare');
-assert(body.hi[1]<1.11&&body.hi[1]>.99,'fender width');
-assert(wheel.hi[2]>.405&&wheel.hi[2]<.435,'33 inch tire radius');
-assert(body.hi[0]<2.25&&body.lo[0]>-2.40,'bumper extents');
-console.log('JL geometry: finite vertices, index integrity, stock-inspired roof, width, length and tire geometry passed');
+function bounds(mesh,filter=()=>true){
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];let r=0;
+ for(let i=0;i<mesh.vertices.length;i+=10){
+  if(!filter(i))continue;
+  const [x,y,z]=mesh.vertices.slice(i,i+3);r=Math.max(r,Math.hypot(x,z));
+  for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],mesh.vertices[i+k]);hi[k]=Math.max(hi[k],mesh.vertices[i+k])}
+ }
+ return {lo,hi,r};
+}
+const close=(v,target,name,tol=.001)=>{assert(Math.abs(v-target)<=tol,name+': '+v+' vs '+target);console.log(name+': '+(v*1000).toFixed(1)+' mm')};
+const bm=checkMesh(geometry.jlMesh(),10000),wm=checkMesh(geometry.wheelMesh(),2000),dm=checkMesh(geometry.differentialMesh());
+const body=bounds(bm),bodyOnly=bounds(bm,i=>!bm.mirrorRanges.some(([a,b])=>i>=a&&i<b)),wheel=bounds(wm),diff=bounds(dm);
+close(JL.halfWheelbase*2,3.008,'Wheelbase');
+close(JL.halfTrack*2,1.598,'Track');
+close(bodyOnly.hi[1]-bodyOnly.lo[1],1.894,'Width without mirrors');
+close(body.hi[1]-body.lo[1],2.130,'Width including mirrors');
+close(body.hi[0]-Math.min(body.lo[0],JL.spareX+wheel.lo[1]),4.882,'Length with spare');
+close(body.hi[2]+JL.bodyDatum,1.848,'Hardtop height');
+close(wheel.hi[1]-wheel.lo[1],.255,'Nominal tire section width');
+close(2*wheel.r,.8143,'Nominal tire diameter');
+close(JL.tireRadius+diff.lo[2],.252,'Differential clearance');
+assert(JL.halfTrack+wheel.hi[1]<=JL.width/2,'Straight tire fits under fender');
+console.log('Verified actual JL mesh against external dimensions; vertex and index integrity passed');
